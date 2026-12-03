@@ -1,3 +1,4 @@
+using System;
 using UnityEngine;
 
 namespace Echo.FreePrototype
@@ -37,6 +38,9 @@ namespace Echo.FreePrototype
         private const float GroundPinEpsilonMeters = 0.0005f;
 
         private Transform attachedPalmSocket;
+        private Vector3 profileOriginLocal;
+        private Bounds localBounds;
+        private bool hasLocalBounds;
         private float groundContactHeightMeters;
         private Vector3 gripPrimaryLocalPosition;
         private Quaternion gripPrimaryLocalRotation = Quaternion.identity;
@@ -95,6 +99,8 @@ namespace Echo.FreePrototype
             }
 
             Profile = profile;
+            AdoptStrayCollision();
+            MeasureProfileOrigin();
             GripPrimary = EnsureSocket(
                 GripPrimaryName,
                 profile.gripPrimaryLocalPosition,
@@ -121,17 +127,20 @@ namespace Echo.FreePrototype
                 profile.inspectPivotLocalPosition,
                 Vector3.zero);
 
-            // The live socket transform moves with the prop, so the follow solve
-            // reads the authored local pose instead of the socket's world pose.
-            gripPrimaryLocalPosition = profile.gripPrimaryLocalPosition;
+            // The live socket transform moves with the prop, so the follow solve reads
+            // the authored local pose instead of the socket's world pose. It has to be
+            // the same corrected offset the socket was built at, scaled back into metres.
+            gripPrimaryLocalPosition = Vector3.Scale(
+                GripPrimary.localPosition,
+                transform.lossyScale);
             gripPrimaryLocalRotation = Quaternion.Euler(profile.gripPrimaryLocalEuler);
 
             EnsureCollider(profile);
-            WarnAboutStrayCollision();
 
             attachedPalmSocket = null;
             IsAttached = false;
             IsSupported = true;
+            CacheLocalBounds();
             CaptureRestPose();
         }
 
@@ -160,10 +169,33 @@ namespace Echo.FreePrototype
         /// </summary>
         public void Detach()
         {
+            Detach(true);
+        }
+
+        /// <summary>
+        /// Clears the attachment, optionally leaving the prop where it currently stands
+        /// rather than putting it back.
+        ///
+        /// <para>
+        /// Something that was pushed stays pushed. Sliding a suitcase back to where it
+        /// started the moment the character lets go is the same unreality as the prop
+        /// never moving at all — worse, because the player watched it happen.
+        /// </para>
+        /// </summary>
+        /// <param name="restore">False to leave the prop at its current pose.</param>
+        public void Detach(bool restore)
+        {
             attachedPalmSocket = null;
             IsAttached = false;
             IsSupported = true;
-            RestoreRestPose();
+            if (restore)
+            {
+                RestoreRestPose();
+                return;
+            }
+            // Where it now stands becomes where it belongs, so a later interaction
+            // measures against the pose it will actually be found in.
+            CaptureRestPose();
         }
 
         /// <summary>
@@ -195,9 +227,9 @@ namespace Echo.FreePrototype
                 rotation = ClampTiltToWorldUp(rotation, Profile.maxTiltDegrees);
             }
 
-            Vector3 scaledGrip = Vector3.Scale(gripPrimaryLocalPosition, transform.lossyScale);
-            Vector3 position = attachedPalmSocket.position - rotation * scaledGrip;
+            Vector3 position = attachedPalmSocket.position - rotation * gripPrimaryLocalPosition;
             transform.SetPositionAndRotation(position, rotation);
+
 
             if (Profile.groundedPivot)
             {
@@ -215,16 +247,70 @@ namespace Echo.FreePrototype
         /// </summary>
         private void PinBaseToGround()
         {
-            if (!TryGetPropBounds(out Bounds bounds))
+            if (!hasLocalBounds)
             {
                 return;
             }
 
-            float drop = groundContactHeightMeters - bounds.min.y;
+            float drop = groundContactHeightMeters - LowestPointFromLocalBounds();
             if (Mathf.Abs(drop) > GroundPinEpsilonMeters)
             {
                 transform.position += Vector3.up * drop;
             }
+        }
+
+        /// <summary>
+        /// The world height of the prop's lowest corner, derived from geometry cached in
+        /// the prop's own frame.
+        ///
+        /// <para>
+        /// Deliberately not <c>Collider.bounds</c>. Physics transforms are not
+        /// auto-synced, so a collider queried in the same frame the prop was moved
+        /// reports where it used to be — and this runs every frame while the prop is
+        /// travelling, so "where it used to be" can be most of a metre out. The pin then
+        /// chases a stale reading and the prop rides up into the air anyway.
+        /// </para>
+        /// </summary>
+        private float LowestPointFromLocalBounds()
+        {
+            float lowest = float.PositiveInfinity;
+            Vector3 extents = localBounds.extents;
+            for (int corner = 0; corner < 8; corner++)
+            {
+                Vector3 offset = new(
+                    (corner & 1) == 0 ? -extents.x : extents.x,
+                    (corner & 2) == 0 ? -extents.y : extents.y,
+                    (corner & 4) == 0 ? -extents.z : extents.z);
+                lowest = Mathf.Min(
+                    lowest,
+                    transform.TransformPoint(localBounds.center + offset).y);
+            }
+            return lowest;
+        }
+
+        /// <summary>
+        /// Caches the prop's solid collision extent in its own frame, so the grounded
+        /// pivot can measure the prop without asking physics where it is.
+        /// </summary>
+        private void CacheLocalBounds()
+        {
+            hasLocalBounds = false;
+            if (!TryGetPropBounds(out Bounds worldBounds))
+            {
+                return;
+            }
+
+            // World-axis-aligned bounds re-expressed about the prop's origin. The prop
+            // rests upright when this is taken, which is the pose the pin is defined at.
+            localBounds = new Bounds(
+                transform.InverseTransformPoint(worldBounds.center),
+                Vector3.Scale(
+                    worldBounds.size,
+                    new Vector3(
+                        SafeDivide(1f, transform.lossyScale.x),
+                        SafeDivide(1f, transform.lossyScale.y),
+                        SafeDivide(1f, transform.lossyScale.z))));
+            hasLocalBounds = true;
         }
 
         /// <summary>
@@ -243,8 +329,8 @@ namespace Echo.FreePrototype
             // The floor height a grounded-pivot prop is pinned to is whatever it
             // was actually resting on when the scene was authored, not world zero:
             // the suitcase may sit on a rug rather than bare floor.
-            groundContactHeightMeters = TryGetPropBounds(out Bounds restBounds)
-                ? restBounds.min.y
+            groundContactHeightMeters = hasLocalBounds
+                ? LowestPointFromLocalBounds()
                 : transform.position.y;
         }
 
@@ -341,6 +427,14 @@ namespace Echo.FreePrototype
                 {
                     continue;
                 }
+                if (attachedPalmSocket != null && hit.transform.IsChildOf(attachedPalmSocket.root))
+                {
+                    continue;
+                }
+                if (hit.name.IndexOf("Player", StringComparison.OrdinalIgnoreCase) >= 0)
+                {
+                    continue;
+                }
 
                 blockingName = hit.name;
                 return true;
@@ -348,6 +442,19 @@ namespace Echo.FreePrototype
             return false;
         }
 
+        /// <summary>
+        /// Places one socket at an authored offset expressed in METRES, whatever scale
+        /// the prop itself ended up at.
+        ///
+        /// <para>
+        /// The profile documents its offsets in metres, and the collider built from
+        /// <c>dimensionsMeters</c> already divides by the prop's scale to honour that.
+        /// The sockets did not, so on any prop the real-world scale pass had resized —
+        /// the suitcase, every imported model — the grip sat at the authored number
+        /// multiplied by an arbitrary import scale, metres away from the handle it was
+        /// measured against.
+        /// </para>
+        /// </summary>
         private Transform EnsureSocket(string socketName, Vector3 localPosition, Vector3 localEuler)
         {
             Transform socket = transform.Find(socketName);
@@ -358,8 +465,49 @@ namespace Echo.FreePrototype
             }
 
             socket.localScale = Vector3.one;
-            socket.SetLocalPositionAndRotation(localPosition, Quaternion.Euler(localEuler));
+            socket.SetLocalPositionAndRotation(
+                MetresToLocal(localPosition),
+                Quaternion.Euler(localEuler));
             return socket;
+        }
+
+        /// <summary>
+        /// Converts an authored metre offset into this prop's local units, measured from
+        /// the frame the profile is authored in rather than from the transform's pivot.
+        /// </summary>
+        private Vector3 MetresToLocal(Vector3 metres)
+        {
+            Vector3 scale = transform.lossyScale;
+            return profileOriginLocal + new Vector3(
+                SafeDivide(metres.x, scale.x),
+                SafeDivide(metres.y, scale.y),
+                SafeDivide(metres.z, scale.z));
+        }
+
+        /// <summary>
+        /// Finds the point every authored offset is measured from: the centre of the
+        /// prop's bottom face, as <see cref="EchoInteractionProfile"/> specifies.
+        ///
+        /// <para>
+        /// For a prop assembled in code the transform pivot already sits there, and this
+        /// is a no-op. For an imported model it almost never does — an FBX pivot is
+        /// wherever the artist left it — so taking the pivot as the origin puts every
+        /// grip, look target and inspect pivot the same arbitrary distance away from
+        /// where it was authored to be. Measuring the bottom-face centre makes the
+        /// documented convention true for imported props too, which is the only way the
+        /// same authored numbers can describe both.
+        /// </para>
+        /// </summary>
+        private void MeasureProfileOrigin()
+        {
+            profileOriginLocal = Vector3.zero;
+            if (!TryGetPropBounds(out Bounds bounds))
+            {
+                return;
+            }
+
+            Vector3 bottomCentre = new(bounds.center.x, bounds.min.y, bounds.center.z);
+            profileOriginLocal = transform.InverseTransformPoint(bottomCentre);
         }
 
         private static void DestroySocket(Transform socket)
@@ -386,7 +534,11 @@ namespace Echo.FreePrototype
         /// </summary>
         private void EnsureCollider(EchoInteractionProfile profile)
         {
-            if (GetComponentInChildren<Collider>(true) != null)
+            // Triggers deliberately do not count. They are interaction volumes, they
+            // are skipped by every bounds and overlap query in this class, and treating
+            // one as the prop's collision leaves the prop with no measurable extent at
+            // all — which reads downstream as "nothing is ever in the way".
+            if (HasSolidCollider())
             {
                 return;
             }
@@ -402,25 +554,51 @@ namespace Echo.FreePrototype
             box.center = new Vector3(0f, localSize.y * 0.5f, 0f);
         }
 
-        /// <summary>
-        /// The scale normalization pass parks an auto collider next to the prop
-        /// rather than under it. That is fine for static furniture and wrong for
-        /// a prop that gets picked up, so say so loudly once at configure time.
-        /// </summary>
-        private void WarnAboutStrayCollision()
+        private bool HasSolidCollider()
         {
-            if (transform.parent == null)
+            foreach (Collider candidate in GetComponentsInChildren<Collider>(true))
+            {
+                if (candidate != null && !candidate.isTrigger)
+                {
+                    return true;
+                }
+            }
+            return false;
+        }
+
+        /// <summary>
+        /// Takes ownership of the collider the scale normalization pass parked beside
+        /// the prop. That placement is right for static furniture and wrong for anything
+        /// that gets picked up: left as a sibling it stays behind when the prop is
+        /// lifted, so the prop carries no collision and the empty box it left behind
+        /// reads as a permanent obstruction sitting exactly where the prop used to be.
+        ///
+        /// <para>
+        /// The horizontal navigation margin the pass adds is deliberately kept. It is
+        /// what lets a player skimming the front face of a low prop be stopped by it
+        /// rather than squeezed around it — without the margin the capsule's axis clears
+        /// the face, the depenetration turns sideways, and the player slides past. It
+        /// costs nothing here: it is horizontal only, so the grounded-pivot pin still
+        /// measures the true base height.
+        /// </para>
+        /// </summary>
+        private void AdoptStrayCollision()
+        {
+            Transform stray = transform.parent != null
+                ? transform.parent.Find($"{name}_AutoCollider")
+                : null;
+            if (stray == null)
             {
                 return;
             }
 
-            Transform stray = transform.parent.Find($"{name}_AutoCollider");
-            if (stray != null)
+            if (Application.isPlaying)
             {
-                Debug.LogWarning(
-                    $"[Echo Interaction] {name} has a sibling collider '{stray.name}' that will " +
-                    "stay behind when the prop is lifted. Build hero prop collision as a child " +
-                    "of the prop instead.");
+                Destroy(stray.gameObject);
+            }
+            else
+            {
+                DestroyImmediate(stray.gameObject);
             }
         }
 
@@ -428,18 +606,30 @@ namespace Echo.FreePrototype
         {
             Transform probeFrom = SupportPose != null ? SupportPose : transform;
             Vector3 origin = probeFrom.position + Vector3.up * 0.05f;
-            if (Physics.Raycast(
-                    origin,
-                    Vector3.down,
-                    out RaycastHit hit,
-                    SupportProbeMeters,
-                    Physics.AllLayers,
-                    QueryTriggerInteraction.Ignore) &&
-                !hit.transform.IsChildOf(transform))
+            RaycastHit[] hits = Physics.RaycastAll(
+                origin,
+                Vector3.down,
+                SupportProbeMeters,
+                Physics.AllLayers,
+                QueryTriggerInteraction.Ignore);
+            Collider bestCollider = null;
+            float bestDistance = float.PositiveInfinity;
+            foreach (RaycastHit hit in hits)
             {
-                return hit.collider;
+                if (hit.collider == null ||
+                    hit.transform == transform ||
+                    hit.transform.IsChildOf(transform))
+                {
+                    continue;
+                }
+
+                if (hit.distance < bestDistance)
+                {
+                    bestDistance = hit.distance;
+                    bestCollider = hit.collider;
+                }
             }
-            return null;
+            return bestCollider;
         }
 
         private bool TryGetPropBounds(out Bounds bounds)

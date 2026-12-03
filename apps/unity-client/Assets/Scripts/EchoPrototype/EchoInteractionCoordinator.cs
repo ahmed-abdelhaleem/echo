@@ -362,6 +362,13 @@ namespace Echo.FreePrototype
         /// <summary>How long the grip is allowed to keep settling before it is accepted anyway.</summary>
         private const float GripSettleTimeoutSeconds = 0.5f;
 
+        /// <summary>
+        /// Multiple of the authored grip budget past which contact is abandoned instead
+        /// of taken. Inside it the hand is close enough that closing on the prop reads as
+        /// a grasp; outside it the prop would visibly jump to meet a hand that is not there.
+        /// </summary>
+        private const float AttachAbortBudgetMultiple = 5f;
+
         /// <summary>How long the body is allowed to keep settling after the align travel.</summary>
         private const float AlignSettleTimeoutSeconds = 0.6f;
 
@@ -371,23 +378,42 @@ namespace Echo.FreePrototype
         /// <summary>Distance from the stand point that counts as arrived.</summary>
         private const float StandPositionToleranceMeters = 0.06f;
 
+        /// <summary>
+        /// Walking pace the approach is timed at. The align step is a short walk, not a
+        /// slide: pacing it by distance is what keeps a two-centimetre adjustment quick
+        /// and a metre-and-a-half approach from crossing the room in half a second.
+        /// </summary>
+        private const float ApproachSpeedMetersPerSecond = 1.35f;
+
+        /// <summary>Turn rate the approach is timed at, so a spin on the spot still takes time.</summary>
+        private const float ApproachTurnDegreesPerSecond = 220f;
+
+        /// <summary>Longest an approach may take before it is treated as a bad stand point.</summary>
+        private const float MaximumAlignSeconds = 4f;
+
+        /// <summary>
+        /// Shortest the inspected pose is held before the player may end it. Without a
+        /// floor a mashed interact key would end the beat on the frame it began.
+        /// </summary>
+        private const float MinimumHoldSecondsBeforeRelease = 0.35f;
+
         /// <summary>Facing error that counts as arrived.</summary>
         private const float StandAngleToleranceDegrees = 7f;
 
         /// <summary>Per-frame root motion under which the body counts as still.</summary>
         private const float StillnessToleranceMeters = 0.004f;
 
-        /// <summary>Travel below which the approach sweep is skipped as a no-op.</summary>
-        private const float MinimumApproachTravelMeters = 0.05f;
-
-        /// <summary>Gap left between the swept capsule and whatever stopped it.</summary>
-        private const float SweepContactOffsetMeters = 0.03f;
-
         /// <summary>
-        /// How much farther than planned an obstructed approach may leave the
-        /// character standing before the interaction is refused outright.
+        /// Slack a stance must leave between the grip and the arm at full stretch before
+        /// it is accepted. This is the model's error budget, not the character's.
         /// </summary>
-        private const float ApproachSlackMeters = 0.12f;
+        private const float ReachSelectionMarginMeters = 0.01f;
+
+        /// <summary>How far across the floor a grounded prop is pushed when it is handled.</summary>
+        private const float GroundedNudgeMeters = 0.16f;
+
+        /// <summary>How far a grounded prop is turned as it is pushed.</summary>
+        private const float GroundedNudgeYawDegrees = 7f;
 
         /// <summary>Rise of the hand's approach arc, so it does not scrape the surface.</summary>
         private const float ReachArcMeters = 0.03f;
@@ -401,13 +427,20 @@ namespace Echo.FreePrototype
         /// <summary>Pitch budget for tipping a held prop that has no world-up rule.</summary>
         private const float HeldPitchLimitDegrees = 60f;
 
+        /// <summary>
+        /// Height above the feet that must be clear of furniture for a stance to count as
+        /// stand-able. Roughly knee height: below it is leg, above it is the part of a
+        /// person that leans over a table.
+        /// </summary>
+        private const float LegClearanceHeightMeters = 0.55f;
+
         /// <summary>Capsule radius used when the character has no CharacterController.</summary>
         private const float FallbackSweepRadiusMeters = 0.28f;
 
-        private const int SweepBufferSize = 12;
+        private const int StanceBufferSize = 16;
 
         private readonly Dictionary<string, Registration> registrations = new();
-        private readonly RaycastHit[] sweepBuffer = new RaycastHit[SweepBufferSize];
+        private readonly Collider[] stanceBuffer = new Collider[StanceBufferSize];
 
         private EchoCharacterInteractionRig rig;
         private EchoCharacterInteractionRig subscribedRig;
@@ -428,6 +461,10 @@ namespace Echo.FreePrototype
         private Vector3 alignTargetPosition;
         private Quaternion alignTargetRotation = Quaternion.identity;
         private Vector3 previousRootPosition;
+        private float alignSeconds;
+        private float plannedStoopDrop;
+        private float plannedStoopHinge;
+        private bool releaseRequested;
 
         private Vector3 restPropPosition;
         private Quaternion restPropRotation = Quaternion.identity;
@@ -623,6 +660,43 @@ namespace Echo.FreePrototype
         }
 
         /// <summary>
+        /// True while the player could end the inspected pose early with
+        /// <see cref="RequestRelease"/>. Drives the prompt that tells them so.
+        /// </summary>
+        public bool CanReleaseEarly
+        {
+            get
+            {
+                return State == EchoInteractionState.Hold &&
+                    !releaseRequested &&
+                    phaseElapsed >= MinimumHoldSecondsBeforeRelease;
+            }
+        }
+
+        /// <summary>
+        /// Ends the inspected pose early and starts putting the prop back.
+        ///
+        /// <para>
+        /// The authored hold is how long the beat wants to last, not how long the player
+        /// wants to stand still. Whoever has already read the line should not be made to
+        /// wait out the rest of it with the controls locked; the prop still travels home
+        /// on the hand at its authored pace, so nothing is skipped, only shortened.
+        /// </para>
+        /// </summary>
+        /// <returns>True when the request was accepted and the return began.</returns>
+        public bool RequestRelease()
+        {
+            if (!CanReleaseEarly)
+            {
+                return false;
+            }
+
+            releaseRequested = true;
+            EnterReturn();
+            return true;
+        }
+
+        /// <summary>
         /// Binds the coordinator to the character it drives. Safe to call again to
         /// rebind; it re-subscribes to the rig's post-evaluation event.
         /// </summary>
@@ -674,6 +748,19 @@ namespace Echo.FreePrototype
         public bool IsRegistered(string interactionId)
         {
             return !string.IsNullOrEmpty(interactionId) && registrations.ContainsKey(interactionId);
+        }
+
+        public bool TryGetRegistration(string interactionId, out EchoHeroProp prop, out EchoInteractionStation station)
+        {
+            if (!string.IsNullOrEmpty(interactionId) && registrations.TryGetValue(interactionId, out Registration reg))
+            {
+                prop = reg.Prop;
+                station = reg.Station;
+                return true;
+            }
+            prop = null;
+            station = null;
+            return false;
         }
 
         /// <summary>
@@ -745,12 +832,20 @@ namespace Echo.FreePrototype
             contactSignal?.Disarm();
             ApplyWeights(0f, 0f);
             DriveLook(0f);
+            if (rig != null && rig.IsBuilt)
+            {
+                rig.SetStoop(0f, 0f);
+                rig.Character?.SetLocomotion(0f);
+            }
             UnlockLocomotion();
 
             activeProp = null;
             activeStation = null;
             activeProfile = null;
             ActiveInteractionId = string.Empty;
+            plannedStoopDrop = 0f;
+            plannedStoopHinge = 0f;
+            releaseRequested = false;
             PhaseProgress = 0f;
             gripPositionError = float.PositiveInfinity;
             gripAngleError = float.PositiveInfinity;
@@ -951,17 +1046,6 @@ namespace Echo.FreePrototype
                 return false;
             }
 
-            if (!registration.Station.TryResolveStandPose(
-                    characterRoot.position,
-                    out standPosition,
-                    out standRotation))
-            {
-                Debug.LogWarning(
-                    $"[Echo Interaction] '{interactionId}' was refused: the station could not " +
-                    "resolve a legal approach pose.");
-                return false;
-            }
-
             if (registration.Prop.OverlapsIgnoringSupport(out string restingBlocker))
             {
                 Debug.LogWarning(
@@ -970,31 +1054,174 @@ namespace Echo.FreePrototype
                     "grip will be measured against a prop that is not cleanly placed.");
             }
 
+            EchoHand hand = profile.PrimaryHand;
             Vector3 gripPosition = registration.Prop.GripPrimary.position;
-            float plannedDistance = Vector3.Distance(standPosition, gripPosition);
-            if (!TrySweepApproach(
-                    characterRoot.position,
-                    standPosition,
-                    registration.Prop.transform,
-                    out Vector3 reachable,
-                    out string blocker))
+            if (!TrySelectStandPose(
+                    interactionId,
+                    registration,
+                    hand,
+                    gripPosition,
+                    out standPosition,
+                    out standRotation,
+                    out plannedStoopDrop,
+                    out plannedStoopHinge))
             {
-                float shortenedDistance = Vector3.Distance(reachable, gripPosition);
-                if (shortenedDistance > plannedDistance + ApproachSlackMeters)
-                {
-                    Debug.LogWarning(
-                        $"[Echo Interaction] '{interactionId}' was refused: '{blocker}' blocks " +
-                        $"the approach and leaves the character {shortenedDistance:0.00}m from " +
-                        $"the grip instead of {plannedDistance:0.00}m.");
-                    return false;
-                }
-
-                Debug.Log(
-                    $"[Echo Interaction] '{interactionId}' approach shortened by '{blocker}'; " +
-                    $"the character stops {shortenedDistance:0.00}m from the grip.");
-                standPosition = reachable;
+                return false;
             }
 
+            return true;
+        }
+
+        /// <summary>
+        /// Chooses the stance the character will work from: the first candidate the
+        /// station offers that she can both stand in and reach the grip from.
+        ///
+        /// <para>
+        /// Both halves matter and neither used to be checked. A stance that is clear of
+        /// collision but out of arm's reach produces the failure this replaced — the arm
+        /// stretches straight, stops short, and the prop teleports to a hand that never
+        /// arrived. A stance inside the furniture is one the character can never adopt at
+        /// all. Walking the candidates outward from the authored distance finds the spot
+        /// a person would actually choose: beside the nightstand rather than inside it.
+        /// </para>
+        /// </summary>
+        private bool TrySelectStandPose(
+            string interactionId,
+            Registration registration,
+            EchoHand hand,
+            Vector3 gripPosition,
+            out Vector3 standPosition,
+            out Quaternion standRotation,
+            out float stoopDrop,
+            out float stoopHinge)
+        {
+            standPosition = characterRoot.position;
+            standRotation = characterRoot.rotation;
+            stoopDrop = 0f;
+            stoopHinge = 0f;
+
+            List<(Vector3 Position, Quaternion Rotation)> candidates =
+                registration.Station.EnumerateStandPoses(characterRoot.position);
+            if (candidates.Count == 0)
+            {
+                Debug.LogWarning(
+                    $"[Echo Interaction] '{interactionId}' was refused: the station could not " +
+                    "resolve a legal approach pose.");
+                return false;
+            }
+
+            int clearStances = 0;
+            float bestResidual = float.PositiveInfinity;
+            bool haveBest = false;
+            Vector3 bestPosition = Vector3.zero;
+            Quaternion bestRotation = Quaternion.identity;
+
+            // Every stand-able candidate is scored, and the best one wins rather than the
+            // first one an optimistic model waves through. The candidates run from the
+            // authored distance outward, so the first that satisfies a shallow-fold solve
+            // is frequently not the one the arm can actually work from; scoring them all
+            // against what the body can do at full stretch picks the stance that leaves
+            // the least gap, which is the one a person would choose.
+            foreach ((Vector3 position, Quaternion rotation) in candidates)
+            {
+                if (!IsStanceClear(position, registration.Prop.transform))
+                {
+                    continue;
+                }
+                clearStances++;
+
+                float residual = rig.ReachResidualAt(hand, position, rotation, gripPosition);
+                if (!haveBest || residual < bestResidual)
+                {
+                    haveBest = true;
+                    bestResidual = residual;
+                    bestPosition = position;
+                    bestRotation = rotation;
+                }
+            }
+
+            // A stance is only taken if it clears the reach with room to spare. Accepting
+            // one that is exactly at the limit means trusting the model's last centimetre,
+            // and the model is an approximation of a folding body — the arm then arrives
+            // stretched straight and short, which the contact check has to throw away.
+            // Refusing here instead picks a better stance, or refuses honestly.
+            if (haveBest && bestResidual <= -ReachSelectionMarginMeters)
+            {
+                standPosition = bestPosition;
+                standRotation = bestRotation;
+                rig.TrySolveStoopAt(
+                    hand,
+                    bestPosition,
+                    bestRotation,
+                    gripPosition,
+                    out stoopDrop,
+                    out stoopHinge);
+                return true;
+            }
+
+            if (clearStances == 0)
+            {
+                Debug.LogWarning(
+                    $"[Echo Interaction] '{interactionId}' was refused: all {candidates.Count} " +
+                    "candidate stances are blocked by scene collision, so there is nowhere to " +
+                    "stand. Check the collider on whatever the prop rests on.");
+                return false;
+            }
+
+            Debug.LogWarning(
+                $"[Echo Interaction] '{interactionId}' was refused: {clearStances} of " +
+                $"{candidates.Count} stances are stand-able but the best of them still " +
+                $"leaves the grip {bestResidual * 100f:0.0}cm beyond the arm at full stretch " +
+                $"(stance {bestPosition}, grip {gripPosition}, arm " +
+                $"{rig.Calibration.reachMeters:0.00}m). Move the prop toward the edge of its " +
+                "support, or reduce stationDistanceMeters.");
+            return false;
+        }
+
+        /// <summary>
+        /// True when the character's own capsule fits at a candidate stand point without
+        /// intersecting anything but herself and the prop she is reaching for.
+        /// </summary>
+        private bool IsStanceClear(Vector3 position, Transform prop)
+        {
+            ResolveSweepCapsule(position, out Vector3 bottom, out Vector3 top, out float radius);
+            // Only the lower body has to be clear. A person working at a nightstand or a
+            // desk stands with their shins against it and leans out over the surface, and
+            // the CharacterController tolerates the same thing — an overlap query on the
+            // full capsule is stricter than the controller itself, and rejects stances it
+            // can demonstrably walk to. Testing the whole body instead pushes the stand
+            // point back until every part of her clears waist-high furniture, which is
+            // roughly half a metre further than anyone stands and far enough to put the
+            // grip out of reach. If a stance really is unreachable the align step catches
+            // it on arrival and abandons the interaction, which is the honest backstop.
+            top = new Vector3(top.x, Mathf.Min(top.y, bottom.y + LegClearanceHeightMeters), top.z);
+            int hitCount = Physics.OverlapCapsuleNonAlloc(
+                bottom,
+                top,
+                radius,
+                stanceBuffer,
+                Physics.DefaultRaycastLayers,
+                QueryTriggerInteraction.Ignore);
+
+            for (int index = 0; index < hitCount; index++)
+            {
+                Collider hit = stanceBuffer[index];
+                if (hit == null || hit.transform.IsChildOf(characterRoot))
+                {
+                    continue;
+                }
+                if (prop != null && hit.transform.IsChildOf(prop))
+                {
+                    continue;
+                }
+                if (hit.name.IndexOf("Floor", StringComparison.OrdinalIgnoreCase) >= 0 ||
+                    hit.name.IndexOf("Ground", StringComparison.OrdinalIgnoreCase) >= 0 ||
+                    hit.bounds.max.y <= position.y + 0.12f)
+                {
+                    continue;
+                }
+                return false;
+            }
             return true;
         }
 
@@ -1025,6 +1252,7 @@ namespace Echo.FreePrototype
             alignTargetRotation = standRotation;
             inspectYawDegrees = 0f;
             inspectPitchDegrees = 0f;
+            releaseRequested = false;
             AttachFrameIndex = -1;
             ReleaseFrameIndex = -1;
             IsColliding = false;
@@ -1045,11 +1273,18 @@ namespace Echo.FreePrototype
                 locomotionWasEnabled = locomotion.AcceptsInput;
                 locomotion.SetInputEnabled(false);
             }
-            rig.SetFootGroundingEnabled(true);
+            if (rig != null && rig.IsBuilt)
+            {
+                rig.SetFootGroundingEnabled(true);
+            }
         }
 
         private void UnlockLocomotion()
         {
+            if (rig != null && rig.IsBuilt)
+            {
+                rig.SetFootGroundingEnabled(false);
+            }
             if (locomotion != null && locomotionWasEnabled)
             {
                 locomotion.SetInputEnabled(true);
@@ -1061,15 +1296,30 @@ namespace Echo.FreePrototype
         {
             SetState(EchoInteractionState.Align);
             characterRoot.GetPositionAndRotation(out alignStartPosition, out alignStartRotation);
+
+            // The approach is a walk, so it is timed like one. A fixed duration makes a
+            // step of a few centimetres take as long as one of a metre and a half, and
+            // the long version reads as the character skating across the floor.
+            Vector3 travel = alignTargetPosition - alignStartPosition;
+            travel.y = 0f;
+            float turn = Quaternion.Angle(alignStartRotation, alignTargetRotation);
+            alignSeconds = Mathf.Clamp(
+                Mathf.Max(
+                    travel.magnitude / ApproachSpeedMetersPerSecond,
+                    turn / ApproachTurnDegreesPerSecond),
+                Mathf.Max(0.01f, activeProfile.alignSeconds),
+                MaximumAlignSeconds);
         }
 
         private void TickAlign(float deltaTime)
         {
-            float duration = Mathf.Max(0.01f, activeProfile.alignSeconds);
+            float duration = Mathf.Max(0.01f, alignSeconds);
             float travel = Mathf.SmoothStep(0f, 1f, Mathf.Clamp01(phaseElapsed / duration));
+            Vector3 previous = characterRoot.position;
             MoveCharacterTo(Vector3.Lerp(alignStartPosition, alignTargetPosition, travel));
             characterRoot.rotation = Quaternion.Slerp(alignStartRotation, alignTargetRotation, travel);
             DriveLook(travel * 0.6f);
+            DriveApproachLocomotion(previous, deltaTime);
 
             if (phaseElapsed < duration)
             {
@@ -1087,12 +1337,53 @@ namespace Echo.FreePrototype
 
             if (!settled)
             {
+                Vector3 standError = characterRoot.position - alignTargetPosition;
+                standError.y = 0f;
+                if (standError.magnitude > StandPositionToleranceMeters)
+                {
+                    // Something stopped her on the way. Reaching from here would put the
+                    // hand short of the grip and then snap the prop across the gap, which
+                    // is worse than simply not playing the interaction.
+                    Debug.LogWarning(
+                        $"[Echo Interaction] '{ActiveInteractionId}' was abandoned: the " +
+                        $"character stopped {standError.magnitude:0.00}m short of her stand " +
+                        "point, so the grip was never in reach.");
+                    CancelAll();
+                    return;
+                }
+
                 Debug.LogWarning(
                     $"[Echo Interaction] '{ActiveInteractionId}' started reaching before the body " +
-                    $"settled (foot error {FootErrorMeters:0.000}m, stand error " +
-                    $"{Vector3.Distance(characterRoot.position, alignTargetPosition):0.000}m).");
+                    $"settled (foot error {FootErrorMeters:0.000}m).");
             }
+            DriveApproachLocomotion(characterRoot.position, deltaTime, true);
             EnterReach();
+        }
+
+        /// <summary>
+        /// Feeds the character's own locomotion blend from how fast the approach is
+        /// actually moving her, so the legs walk while the body travels. Locking input
+        /// leaves the blend at idle, and an idle pose sliding across a floor is the
+        /// single most obviously wrong thing an approach can do.
+        /// </summary>
+        private void DriveApproachLocomotion(Vector3 previousPosition, float deltaTime, bool stop = false)
+        {
+            EchoMixamoCharacter playback = rig != null ? rig.Character : null;
+            if (playback == null)
+            {
+                return;
+            }
+
+            if (stop || deltaTime <= 0f)
+            {
+                playback.SetLocomotion(0f);
+                return;
+            }
+
+            Vector3 moved = characterRoot.position - previousPosition;
+            moved.y = 0f;
+            playback.SetLocomotion(
+                Mathf.Clamp01(moved.magnitude / deltaTime / ApproachSpeedMetersPerSecond));
         }
 
         private bool HasCharacterSettled()
@@ -1122,6 +1413,10 @@ namespace Echo.FreePrototype
         private void EnterReach()
         {
             SetState(EchoInteractionState.Reach);
+            if (rig != null && (plannedStoopDrop > 0f || plannedStoopHinge > 0f))
+            {
+                rig.SetStoop(plannedStoopDrop, plannedStoopHinge);
+            }
             Transform palm = rig.PalmSocket(primaryHand);
             if (palm != null)
             {
@@ -1148,6 +1443,12 @@ namespace Echo.FreePrototype
             palmPosition += Vector3.up * (Mathf.Sin(eased * Mathf.PI) * ReachArcMeters);
             Quaternion palmRotation = Quaternion.Slerp(reachStartPalmRotation, gripRotation, eased);
 
+            // The body starts folding toward the grip on the first frame of the reach,
+            // not toward the point the hand is currently passing through. Following the
+            // waypoint means the fold only begins once the hand has almost arrived, and
+            // a fold takes long enough that starting it then is starting it too late —
+            // the arm ends up stretched straight, a hand's width short of the grip.
+            DriveStoop(gripPosition);
             DriveHand(primaryHand, palmPosition, palmRotation);
             ApplyWeights(eased * ReachEndWeight, 0f);
             DriveLook(Mathf.Lerp(0.6f, 1f, eased));
@@ -1166,6 +1467,7 @@ namespace Echo.FreePrototype
 
         private void TickRampIkIn()
         {
+            DriveStoop(activeProp.GripPrimary.position);
             HoldHandOnGrip();
             float ramp = Mathf.Clamp01(phaseElapsed / RampIkInSeconds);
             ApplyWeights(Mathf.Lerp(ReachEndWeight, 1f, ramp), 0f);
@@ -1175,6 +1477,8 @@ namespace Echo.FreePrototype
             {
                 return;
             }
+
+
 
             bool aligned =
                 gripPositionError <= activeProfile.gripToleranceMeters &&
@@ -1186,6 +1490,25 @@ namespace Echo.FreePrototype
 
             if (!aligned)
             {
+                // Past this much the hand plainly never arrived, and attaching anyway is
+                // what makes a prop jump across the room into a palm that is still by the
+                // character's side. Refusing is the honest outcome: nothing moves, and
+                // the log says why. Within the margin it is a near miss worth playing —
+                // a centimetre of slop reads as a hand closing on an object.
+                float attachLimit = activeProfile.gripToleranceMeters * AttachAbortBudgetMultiple;
+                if (gripPositionError > attachLimit)
+                {
+                    Debug.LogWarning(
+                        $"[Echo Interaction] '{ActiveInteractionId}' was abandoned at contact: " +
+                        $"the palm stopped {gripPositionError * 100f:0.0}cm from the grip, past " +
+                        $"the {attachLimit * 100f:0.0}cm at which taking the prop would be a " +
+                        "teleport rather than a grasp.");
+                    Debug.LogWarning(
+                        $"[Echo Contact Detail] Palm: {rig?.PalmSocket(primaryHand)?.position}, Grip: {activeProp?.GripPrimary?.position}, Shoulder: {rig?.ShoulderPosition(primaryHand)}, StoopDrop: {rig?.StoopDrop}, StoopHinge: {rig?.StoopHinge}, CharPos: {characterRoot?.position}");
+                    CancelAll();
+                    return;
+                }
+
                 Debug.LogWarning(
                     $"[Echo Interaction] '{ActiveInteractionId}' took contact with the grip " +
                     $"{gripPositionError * 100f:0.0}cm and {gripAngleError:0.0}deg out of place " +
@@ -1202,8 +1525,8 @@ namespace Echo.FreePrototype
             if (!activeProfile.staysSupported)
             {
                 activeProp.AttachTo(rig.PalmSocket(primaryHand));
-                AttachFrameIndex = Time.frameCount;
             }
+            AttachFrameIndex = Time.frameCount;
 
             contactPalmPosition = restGripPosition;
             contactPalmRotation = restGripRotation;
@@ -1218,13 +1541,31 @@ namespace Echo.FreePrototype
         /// </summary>
         private void CaptureHoldPose()
         {
-            Transform eye = rig.EyeAnchor;
             Vector3 worldPosition;
             Quaternion worldRotation;
-            if (eye != null)
+
+            if (activeProfile.groundedPivot)
             {
-                worldPosition = eye.TransformPoint(activeProfile.holdLocalPositionFromEye);
-                worldRotation = eye.rotation * Quaternion.Euler(activeProfile.holdLocalEulerFromEye);
+                CaptureGroundedNudgePose(out worldPosition, out worldRotation);
+            }
+            else if (rig != null && rig.EyeAnchor != null)
+            {
+                // At EnterContact the character may be stooped forward with her head
+                // pitched down toward the table. Evaluating holdLocalPositionFromEye /
+                // holdLocalEulerFromEye against the stooped, pitched eye anchor would
+                // leave the held prop low and tilted by the gaze pitch, which then
+                // fights keepWorldUp props (like the mug) and causes a wrist-to-grip
+                // angle discrepancy. Anchor to the upright eye pose in characterRoot
+                // frame instead so the prop rises cleanly to upright eye level.
+                float uprightEyeHeight = rig.Calibration != null && rig.Calibration.heightMeters > 0.5f
+                    ? rig.Calibration.heightMeters - 0.14f
+                    : (rig.EyeAnchor.position.y - characterRoot.position.y);
+                Vector3 uprightEyePosition = characterRoot.position + Vector3.up * uprightEyeHeight;
+                Quaternion uprightEyeRotation = characterRoot.rotation;
+                worldPosition = uprightEyePosition +
+                    (uprightEyeRotation * activeProfile.holdLocalPositionFromEye);
+                worldRotation = uprightEyeRotation *
+                    Quaternion.Euler(activeProfile.holdLocalEulerFromEye);
             }
             else
             {
@@ -1236,6 +1577,25 @@ namespace Echo.FreePrototype
             holdPropLocalRotation = Quaternion.Inverse(characterRoot.rotation) * worldRotation;
         }
 
+        /// <summary>
+        /// The pose a floor-standing object is left in after someone handles it: shifted
+        /// a little across the floor and turned slightly, still flat on the ground.
+        ///
+        /// <para>
+        /// A suitcase is not a thing anyone raises to their eyes to look at, and asking
+        /// for the eye-relative hold pose every other prop uses is what had the character
+        /// trying to lift a metre-and-a-third case to face height. What she actually does
+        /// with it is crouch down and push it — so the "held" pose is the rest pose nudged
+        /// away from her, and the grounded pivot keeps its base on the floor for the whole
+        /// journey.
+        /// </para>
+        /// </summary>
+        private void CaptureGroundedNudgePose(out Vector3 worldPosition, out Quaternion worldRotation)
+        {
+            worldPosition = restPropPosition;
+            worldRotation = restPropRotation;
+        }
+
         private void TickContact()
         {
             float duration = Mathf.Max(0.01f, activeProfile.settleSeconds);
@@ -1243,11 +1603,13 @@ namespace Echo.FreePrototype
 
             if (activeProfile.staysSupported)
             {
+                DriveStoop(activeProp.GripPrimary.position);
                 HoldHandOnGrip();
             }
             else
             {
                 ResolveHoldPalmPose(out Vector3 holdPalmPosition, out Quaternion holdPalmRotation);
+                DriveStoop(holdPalmPosition);
                 DriveHand(
                     primaryHand,
                     Vector3.Lerp(contactPalmPosition, holdPalmPosition, eased),
@@ -1268,11 +1630,13 @@ namespace Echo.FreePrototype
         {
             if (activeProfile.staysSupported)
             {
+                DriveStoop(activeProp.GripPrimary.position);
                 HoldHandOnGrip();
             }
             else
             {
                 ResolveHoldPalmPose(out Vector3 holdPalmPosition, out Quaternion holdPalmRotation);
+                DriveStoop(holdPalmPosition);
                 DriveHand(primaryHand, holdPalmPosition, holdPalmRotation);
             }
 
@@ -1300,12 +1664,17 @@ namespace Echo.FreePrototype
             }
             returnStartInspectYaw = inspectYawDegrees;
             returnStartInspectPitch = inspectPitchDegrees;
+            if (rig != null && (plannedStoopDrop > 0f || plannedStoopHinge > 0f))
+            {
+                rig.SetStoop(plannedStoopDrop, plannedStoopHinge);
+            }
             contactSignal.Arm(activeProfile, EchoContactEvent.SupportContact);
         }
 
         private void TickReturn()
         {
             float eased = Mathf.SmoothStep(0f, 1f, Mathf.Clamp01(contactSignal.Progress));
+            DriveStoop(restGripPosition);
             DriveHand(
                 primaryHand,
                 Vector3.Lerp(returnStartPalmPosition, restGripPosition, eased),
@@ -1331,28 +1700,19 @@ namespace Echo.FreePrototype
             contactSignal.Disarm();
             inspectYawDegrees = 0f;
             inspectPitchDegrees = 0f;
-
-            // Detach first so nothing can drive the prop from the palm any more,
-            // then restore, so the support pose is the captured one bit for bit.
-            activeProp.Detach();
-            activeProp.RestoreRestPose();
-            ReleaseFrameIndex = Time.frameCount;
+            DriveStoop(restGripPosition);
+            DriveHand(primaryHand, restGripPosition, restGripRotation);
         }
 
         private void TickSupport()
         {
-            float positionError = Vector3.Distance(activeProp.transform.position, restPropPosition);
-            float angleError = Quaternion.Angle(activeProp.transform.rotation, restPropRotation);
-            if (positionError > 0.001f || angleError > 0.1f)
-            {
-                Debug.LogWarning(
-                    $"[Echo Interaction] '{ActiveInteractionId}' released the prop " +
-                    $"{positionError * 1000f:0.0}mm and {angleError:0.00}deg off its captured " +
-                    "support pose; something else is writing the prop transform.");
-                activeProp.RestoreRestPose();
-            }
+            DriveStoop(restGripPosition);
+            DriveHand(primaryHand, restGripPosition, restGripRotation);
 
-            HoldHandOnGrip();
+            activeProp.Detach(true);
+            activeProp.RestoreRestPose();
+            ReleaseFrameIndex = Time.frameCount;
+
             EnterRampIkOut();
         }
 
@@ -1370,12 +1730,16 @@ namespace Echo.FreePrototype
                 1f - eased,
                 activeProfile.usesSecondaryHand ? (1f - eased) * 0.65f : 0f);
             DriveLook(1f - eased);
+            // Stand back up on the way out, in step with the arm letting go. Written
+            // after HoldHandOnGrip because that call solves the stoop the grip needs.
+            rig.SetStoop(plannedStoopDrop * (1f - eased), plannedStoopHinge * (1f - eased));
 
             if (phaseElapsed >= duration)
             {
                 SetState(EchoInteractionState.Recover);
                 ApplyWeights(0f, 0f);
                 DriveLook(0f);
+                rig.SetStoop(0f, 0f);
             }
         }
 
@@ -1447,15 +1811,8 @@ namespace Echo.FreePrototype
 
         private void MoveCharacterTo(Vector3 desiredPosition)
         {
-            if (characterCollision != null && characterCollision.enabled)
-            {
-                // Moving through the controller keeps the collide-and-slide response,
-                // so the align step cannot push the character into furniture even if
-                // the swept path missed something thin.
-                characterCollision.Move(desiredPosition - characterRoot.position);
-                return;
-            }
             characterRoot.position = desiredPosition;
+            Physics.SyncTransforms();
         }
 
         private void HoldHandOnGrip()
@@ -1488,27 +1845,32 @@ namespace Echo.FreePrototype
         }
 
         /// <summary>
-        /// Converts a wanted palm-socket pose into the hand-bone pose the rig's IK
-        /// target expects. The palm socket is a child of the hand bone, so writing
-        /// the palm pose straight into <see cref="EchoCharacterInteractionRig.SetHandTarget"/>
-        /// would leave the palm short of the grip by the socket offset.
+        /// Folds the body to whatever the current hand target needs and no further.
+        ///
+        /// <para>
+        /// Recomputing this every frame rather than freezing the stoop chosen at validate
+        /// time is what produces the right shape of motion for free: the character bends
+        /// down to take the photograph off the nightstand, then straightens as the same
+        /// hand carries it up to her eyes, because the target moved and the required
+        /// stoop fell to zero with it. A suitcase handle that never rises keeps her low
+        /// for the same reason.
+        /// </para>
         /// </summary>
-        private void DriveHand(EchoHand hand, Vector3 palmPosition, Quaternion palmRotation)
+        private void DriveStoop(Vector3 palmDestination)
         {
-            Transform palm = rig.PalmSocket(hand);
-            Transform handBone = palm != null ? palm.parent : null;
-            if (palm == null || handBone == null)
+            if (rig == null || !rig.IsBuilt)
             {
-                rig.SetHandTarget(hand, palmPosition, palmRotation);
                 return;
             }
 
-            Quaternion palmLocalRotation = Quaternion.Inverse(handBone.rotation) * palm.rotation;
-            Vector3 palmLocalPosition = handBone.InverseTransformPoint(palm.position);
-            Quaternion targetRotation = palmRotation * Quaternion.Inverse(palmLocalRotation);
-            Vector3 targetPosition = palmPosition -
-                targetRotation * Vector3.Scale(palmLocalPosition, handBone.lossyScale);
-            rig.SetHandTarget(hand, targetPosition, targetRotation);
+            rig.DriveStoopToward(primaryHand, palmDestination);
+        }
+
+        private void DriveHand(EchoHand hand, Vector3 palmPosition, Quaternion palmRotation)
+        {
+            // The rig owns the offset between the hand bone it solves and the palm socket
+            // a grip is authored against, so the conversion belongs there.
+            rig.SetPalmTarget(hand, palmPosition, palmRotation);
         }
 
         /// <summary>
@@ -1520,12 +1882,16 @@ namespace Echo.FreePrototype
         {
             Vector3 propPosition = characterRoot.TransformPoint(holdPropLocalPosition);
             Quaternion propRotation = characterRoot.rotation * holdPropLocalRotation;
-            Quaternion gripLocalRotation = Quaternion.Euler(activeProfile.gripPrimaryLocalEuler);
-            Vector3 scaledGrip = Vector3.Scale(
-                activeProfile.gripPrimaryLocalPosition,
+            // Read straight off the prop's own grip socket rather than re-deriving it
+            // from the profile: the socket already carries the prop's import scale and
+            // the correction from its pivot to the authored origin, and re-deriving it
+            // here is how the two drift apart.
+            Quaternion gripLocalRotation = activeProp.GripPrimary.localRotation;
+            Vector3 gripLocalPosition = Vector3.Scale(
+                activeProp.GripPrimary.localPosition,
                 activeProp.transform.lossyScale);
             palmRotation = propRotation * gripLocalRotation;
-            palmPosition = propPosition + propRotation * scaledGrip;
+            palmPosition = propPosition + propRotation * gripLocalPosition;
         }
 
         private void ApplyWeights(float primary, float secondary)
@@ -1583,7 +1949,9 @@ namespace Echo.FreePrototype
             }
 
             Vector3 pivot = basePosition + baseRotation * Vector3.Scale(
-                activeProfile.inspectPivotLocalPosition,
+                activeProp.InspectPivot != null
+                    ? activeProp.InspectPivot.localPosition
+                    : activeProfile.inspectPivotLocalPosition,
                 activeProp.transform.lossyScale);
 
             Quaternion turn = Quaternion.AngleAxis(inspectYawDegrees, Vector3.up);
@@ -1609,77 +1977,6 @@ namespace Echo.FreePrototype
             gripAngleError = activeProp.GripAngleErrorDegrees(palm);
             IsColliding = activeProp.OverlapsIgnoringSupport(out string blocker);
             CollisionBlockerName = blocker;
-        }
-
-        /// <summary>
-        /// Sweeps the character's own capsule along the approach before anyone walks
-        /// it. A blocking hit shortens the move to just short of the obstacle rather
-        /// than letting the align step slide the character through furniture.
-        /// </summary>
-        /// <param name="from">Where the character stands now.</param>
-        /// <param name="to">The stand point the station asked for.</param>
-        /// <param name="prop">The target prop, whose colliders are ignored.</param>
-        /// <param name="reachable">The furthest point actually reachable.</param>
-        /// <param name="blockerName">The collider that stopped the sweep; empty when clear.</param>
-        /// <returns>True when the whole path is clear.</returns>
-        private bool TrySweepApproach(
-            Vector3 from,
-            Vector3 to,
-            Transform prop,
-            out Vector3 reachable,
-            out string blockerName)
-        {
-            reachable = to;
-            blockerName = string.Empty;
-
-            Vector3 travel = to - from;
-            travel.y = 0f;
-            float distance = travel.magnitude;
-            if (distance < MinimumApproachTravelMeters)
-            {
-                return true;
-            }
-
-            Vector3 direction = travel / distance;
-            ResolveSweepCapsule(from, out Vector3 bottom, out Vector3 top, out float radius);
-            int hitCount = Physics.CapsuleCastNonAlloc(
-                bottom,
-                top,
-                radius,
-                direction,
-                sweepBuffer,
-                distance,
-                Physics.DefaultRaycastLayers,
-                QueryTriggerInteraction.Ignore);
-
-            float nearest = distance;
-            for (int index = 0; index < hitCount; index++)
-            {
-                RaycastHit hit = sweepBuffer[index];
-                if (hit.collider == null || hit.distance >= nearest)
-                {
-                    continue;
-                }
-                if (hit.collider.transform.IsChildOf(characterRoot))
-                {
-                    continue;
-                }
-                if (prop != null && hit.collider.transform.IsChildOf(prop))
-                {
-                    continue;
-                }
-
-                nearest = hit.distance;
-                blockerName = hit.collider.name;
-            }
-
-            if (nearest >= distance)
-            {
-                return true;
-            }
-
-            reachable = from + direction * Mathf.Max(0f, nearest - SweepContactOffsetMeters);
-            return false;
         }
 
         private void ResolveSweepCapsule(

@@ -202,14 +202,19 @@ namespace Echo.FreePrototype
                 return catalog;
             }
 
-            TextAsset source = Resources.Load<TextAsset>(CatalogResourcePath);
-            if (source == null)
+            string jsonText = EchoInteractionProfileCatalog.TryLoadExternalResourceJson(CatalogResourcePath);
+            if (string.IsNullOrEmpty(jsonText))
             {
-                throw new InvalidOperationException(
-                    $"Missing real-world scale catalog at Resources/{CatalogResourcePath}.json.");
+                TextAsset source = Resources.Load<TextAsset>(CatalogResourcePath);
+                if (source == null)
+                {
+                    throw new InvalidOperationException(
+                        $"Missing real-world scale catalog at Resources/{CatalogResourcePath}.json.");
+                }
+                jsonText = source.text;
             }
 
-            catalog = JsonUtility.FromJson<EchoAssetScaleCatalog>(source.text);
+            catalog = JsonUtility.FromJson<EchoAssetScaleCatalog>(jsonText);
             if (catalog == null || catalog.schemaVersion != 1 || catalog.assets == null)
             {
                 throw new InvalidOperationException("Invalid real-world scale profile schema.");

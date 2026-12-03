@@ -344,13 +344,23 @@ namespace Echo.FreePrototype
             }
 
             float travelled = Vector3.Distance(position, previousPropPosition);
+            Vector3 oldPos = previousPropPosition;
+            if (travelled > 0.5f)
+            {
+                Debug.LogError($"[Echo Capture Debug] Prop jumped {travelled:F4}m on frame {FrameCount}! From {oldPos} to {position}, state={(coordinator != null ? coordinator.State.ToString() : "none")}");
+            }
             previousPropPosition = position;
 
             float delta = ResolveFrameDeltaSeconds();
             if (delta > 0f)
             {
+                float speed = travelled / delta;
+                if (speed > 2.0f)
+                {
+                    Debug.Log($"[Echo Prop Speed Spike] frame={FrameCount}, travelled={travelled:F4}m, speed={speed:F2}m/s, state={(coordinator != null ? coordinator.State.ToString() : "none")}, from={oldPos} to {position}");
+                }
                 maxPropSpeedMetersPerSecond =
-                    Mathf.Max(maxPropSpeedMetersPerSecond, travelled / delta);
+                    Mathf.Max(maxPropSpeedMetersPerSecond, speed);
             }
 
             // The attach frame itself already belongs to contact: the palm owns the
@@ -385,6 +395,10 @@ namespace Echo.FreePrototype
 
         private void SampleFoot()
         {
+            if (rig.FootErrorMeters > 0.05f && maxFootErrorMeters <= 0.05f)
+            {
+                Debug.LogError($"[Echo Capture Debug] Foot error {rig.FootErrorMeters:F4}m, state={(coordinator != null ? coordinator.State.ToString() : "none")}");
+            }
             maxFootErrorMeters = Mathf.Max(maxFootErrorMeters, rig.FootErrorMeters);
         }
 
@@ -429,6 +443,10 @@ namespace Echo.FreePrototype
                             out Vector3 _,
                             out float depth))
                     {
+                        if (depth > 0.001f && maxPropPenetrationMeters <= 0.001f)
+                        {
+                            Debug.LogError($"[Echo Capture Debug] Prop penetration {depth:F4}m with '{other.name}' (layer {other.gameObject.layer}), prop at {own.transform.position}, other at {other.transform.position}, state={(coordinator != null ? coordinator.State.ToString() : "none")}");
+                        }
                         maxPropPenetrationMeters = Mathf.Max(maxPropPenetrationMeters, depth);
                     }
                 }
@@ -451,6 +469,10 @@ namespace Echo.FreePrototype
             releasedRestoreErrorMeters = Vector3.Distance(
                 prop.transform.position,
                 restWorldPosition);
+            if (releasedRestoreErrorMeters > 5f)
+            {
+                Debug.LogError($"[Echo Capture Debug] Released restore error {releasedRestoreErrorMeters:F4}m! prop={prop.transform.position}, restWorldPos={restWorldPosition}, state={(coordinator != null ? coordinator.State.ToString() : "none")}");
+            }
         }
 
         /// <summary>
@@ -500,6 +522,13 @@ namespace Echo.FreePrototype
             {
                 return false;
             }
+            if (coordinator != null && coordinator.CharacterRoot != null)
+            {
+                if (candidate.transform == coordinator.CharacterRoot || candidate.transform.IsChildOf(coordinator.CharacterRoot))
+                {
+                    return false;
+                }
+            }
             return candidate.transform != prop.transform &&
                 !candidate.transform.IsChildOf(prop.transform);
         }
@@ -514,18 +543,28 @@ namespace Echo.FreePrototype
         {
             Transform probeFrom = prop.SupportPose != null ? prop.SupportPose : prop.transform;
             Vector3 origin = probeFrom.position + Vector3.up * SupportProbeLiftMeters;
-            if (Physics.Raycast(
-                    origin,
-                    Vector3.down,
-                    out RaycastHit hit,
-                    SupportProbeMeters,
-                    Physics.AllLayers,
-                    QueryTriggerInteraction.Ignore) &&
-                !hit.transform.IsChildOf(prop.transform))
+            RaycastHit[] hits = Physics.RaycastAll(
+                origin,
+                Vector3.down,
+                SupportProbeMeters,
+                Physics.AllLayers,
+                QueryTriggerInteraction.Ignore);
+            float nearest = float.PositiveInfinity;
+            Collider support = null;
+            foreach (RaycastHit hit in hits)
             {
-                return hit.collider;
+                if (hit.collider == null || hit.transform.IsChildOf(prop.transform))
+                {
+                    continue;
+                }
+                if (hit.distance < nearest)
+                {
+                    nearest = hit.distance;
+                    support = hit.collider;
+                }
             }
-            return null;
+            Debug.Log($"[Echo Capture Debug] ResolveSupportCollider found: {(support != null ? support.name : "null")}");
+            return support;
         }
 
         private float ResolveFrameDeltaSeconds()

@@ -4,7 +4,8 @@
   "references": [
     "Unity.InputSystem",
     "Unity.RenderPipelines.Core.Runtime",
-    "Unity.Animation.Rigging"
+    "Unity.Animation.Rigging",
+    "Unity.RenderPipelines.Universal.Runtime"
   ],
   "includePlatforms": [],
   "excludePlatforms": [],

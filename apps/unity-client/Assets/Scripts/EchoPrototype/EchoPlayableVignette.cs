@@ -39,6 +39,7 @@ namespace Echo.FreePrototype
         private Transform player;
         private EchoThirdPersonController controller;
         private EchoInteractionActionDirector actionDirector;
+        private EchoInteractionCoordinator coordinator;
         private EchoInteractable nearbyInteraction;
         private int stage;
         private bool isActive;
@@ -51,6 +52,14 @@ namespace Echo.FreePrototype
         private GUIStyle bodyStyle;
         private GUIStyle smallStyle;
         private GUIStyle buttonStyle;
+
+        public int Stage => stage;
+        public bool IsActive => isActive;
+        public bool ChoiceMade => stage >= 3;
+        public bool IsHonestChoice => honestChoice;
+        public string CurrentObservation => observation;
+        public EchoInteractionCoordinator Coordinator => coordinator;
+        public EchoInteractionActionDirector ActionDirector => actionDirector;
 
         public string CurrentObjectiveId => stage switch
         {
@@ -68,13 +77,15 @@ namespace Echo.FreePrototype
             Transform playerTransform,
             EchoThirdPersonController playerController,
             IEnumerable<EchoInteractable> sceneInteractions,
-            EchoInteractionActionDirector interactionActions = null)
+            EchoInteractionActionDirector interactionActions = null,
+            EchoInteractionCoordinator interactionCoordinator = null)
         {
             bootstrap = worldBootstrap;
             definition = vignetteDefinition;
             player = playerTransform;
             controller = playerController;
             actionDirector = interactionActions;
+            coordinator = interactionCoordinator;
             actionDirector?.ConfigurePlayer(playerTransform);
             interactions.Clear();
             interactions.AddRange(sceneInteractions);
@@ -141,7 +152,17 @@ namespace Echo.FreePrototype
             bool interactPressed =
                 (keyboard != null && keyboard.eKey.wasPressedThisFrame) ||
                 (gamepad != null && gamepad.buttonSouth.wasPressedThisFrame);
-            if (!isPaused && stage < 2 && interactPressed && nearbyInteraction != null)
+            if (isPaused || !interactPressed)
+            {
+                return;
+            }
+
+            if (coordinator != null && coordinator.RequestRelease())
+            {
+                return;
+            }
+
+            if (stage < 2 && nearbyInteraction != null)
             {
                 ResolveInteraction(nearbyInteraction);
             }
@@ -181,7 +202,6 @@ namespace Echo.FreePrototype
         {
             observation = interaction.Observation;
             observationTimer = 6f;
-            actionDirector?.Play(interaction.Id);
             if (interaction.Id == definition.FirstInteractionId && stage == 0)
             {
                 stage = 1;
@@ -190,6 +210,15 @@ namespace Echo.FreePrototype
             {
                 stage = 2;
                 controller?.SetInputEnabled(false);
+            }
+
+            if (coordinator != null && coordinator.IsRegistered(interaction.Id))
+            {
+                coordinator.TryBegin(interaction.Id);
+            }
+            else
+            {
+                actionDirector?.Play(interaction.Id);
             }
         }
 
@@ -216,6 +245,7 @@ namespace Echo.FreePrototype
             nearbyInteraction = null;
             bootstrap?.ResetSceneChoiceMood(definition?.SceneId);
             actionDirector?.ResetActions();
+            coordinator?.CancelAll();
             controller?.ResetToStart();
             controller?.SetInputEnabled(isActive);
         }

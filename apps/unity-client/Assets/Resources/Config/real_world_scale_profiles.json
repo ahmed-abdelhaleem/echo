@@ -20,7 +20,7 @@
     { "assetId": "modular_street_seating", "category": "street_seating", "blocksPlayer": true, "targetLongestMeters": 4.35, "minimumHeightMeters": 0.72, "maximumHeightMeters": 1.02 },
     { "assetId": "painted_wooden_bench", "category": "bench", "blocksPlayer": true, "targetLongestMeters": 1.35, "minimumHeightMeters": 0.96, "maximumHeightMeters": 1.08 },
     { "assetId": "metal_trash_can", "category": "trash_can", "blocksPlayer": true, "targetLongestMeters": 1.80, "minimumHeightMeters": 0.80, "maximumHeightMeters": 0.96 },
-    { "assetId": "round_wooden_table_01", "category": "cafe_table", "blocksPlayer": true, "targetLongestMeters": 1.40, "minimumHeightMeters": 0.72, "maximumHeightMeters": 1.05 },
+    { "assetId": "round_wooden_table_01", "category": "cafe_table", "blocksPlayer": false, "targetLongestMeters": 1.40, "minimumHeightMeters": 0.72, "maximumHeightMeters": 1.05 },
     { "assetId": "dining_chair_02", "category": "chair", "blocksPlayer": true, "targetLongestMeters": 1.15, "minimumHeightMeters": 0.96, "maximumHeightMeters": 1.18 },
     { "assetId": "hanging_industrial_lamp", "category": "pendant_lamp", "blocksPlayer": false, "targetLongestMeters": 1.12, "minimumHeightMeters": 0.92, "maximumHeightMeters": 1.20 },
     { "assetId": "covered_car", "category": "vehicle", "blocksPlayer": true, "targetLongestMeters": 4.38, "minimumHeightMeters": 1.20, "maximumHeightMeters": 1.60 },

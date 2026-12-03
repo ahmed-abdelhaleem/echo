@@ -30,6 +30,13 @@ namespace Echo.FreePrototype
         private GUIStyle smallStyle;
         private GUIStyle buttonStyle;
 
+        public int Stage => stage;
+        public bool IsActive => isActive;
+        public bool ChoiceMade => choiceMade;
+        public string CurrentObservation => observation;
+        public EchoInteractionCoordinator Coordinator => coordinator;
+        public EchoInteractionActionDirector ActionDirector => actionDirector;
+
         public string CurrentObjectiveId => stage switch
         {
             0 => "photograph",
@@ -119,7 +126,20 @@ namespace Echo.FreePrototype
             bool interactPressed =
                 (keyboard != null && keyboard.eKey.wasPressedThisFrame) ||
                 (gamepad != null && gamepad.buttonSouth.wasPressedThisFrame);
-            if (!isPaused && stage < 2 && interactPressed && nearbyInteraction != null)
+            if (isPaused || !interactPressed)
+            {
+                return;
+            }
+
+            // The same key that picked the object up puts it back down. Once the player
+            // has read the line there is nothing left for them to do but wait out the
+            // authored hold, and waiting with the controls locked is not a beat.
+            if (coordinator != null && coordinator.RequestRelease())
+            {
+                return;
+            }
+
+            if (stage < 2 && nearbyInteraction != null)
             {
                 ResolveInteraction(nearbyInteraction);
             }
@@ -160,6 +180,16 @@ namespace Echo.FreePrototype
             observation = interaction.Observation;
             observationTimer = 6f;
 
+            if (interaction.Id == "photograph" && stage == 0)
+            {
+                stage = 1;
+            }
+            else if (interaction.Id == "phone" && stage == 1)
+            {
+                stage = 2;
+                controller?.SetInputEnabled(false);
+            }
+
             // Hero props that have an authored interaction profile go through the
             // coordinator, which moves the hand to the stationary prop and only
             // then attaches it. Everything else keeps the older director, so the
@@ -171,16 +201,6 @@ namespace Echo.FreePrototype
             else
             {
                 actionDirector?.Play(interaction.Id);
-            }
-
-            if (interaction.Id == "photograph" && stage == 0)
-            {
-                stage = 1;
-            }
-            else if (interaction.Id == "phone" && stage == 1)
-            {
-                stage = 2;
-                controller?.SetInputEnabled(false);
             }
         }
 
@@ -243,13 +263,14 @@ namespace Echo.FreePrototype
                 controller?.SetInputEnabled(!isPaused && stage < 2);
             }
 
-            if (nearbyInteraction != null && stage < 2 && !isPaused)
+            string prompt = ResolvePrompt();
+            if (prompt != null && !isPaused)
             {
                 float promptWidth = 330f;
                 GUI.Box(new Rect((width - promptWidth) * 0.5f, height - 126f, promptWidth, 50f), GUIContent.none);
                 GUI.Label(
                     new Rect((width - promptWidth) * 0.5f + 18f, height - 113f, promptWidth - 36f, 24f),
-                    $"E  •  {nearbyInteraction.Prompt}",
+                    prompt,
                     bodyStyle);
             }
 
@@ -354,6 +375,22 @@ namespace Echo.FreePrototype
             {
                 bootstrap.ShowHarborStreet();
             }
+        }
+
+        /// <summary>
+        /// What the interact key does right now, or null when it does nothing. An
+        /// interaction that is already running owns the key, so the prompt has to stop
+        /// advertising the object the character is currently holding.
+        /// </summary>
+        private string ResolvePrompt()
+        {
+            if (coordinator != null && coordinator.IsBusy)
+            {
+                return coordinator.CanReleaseEarly ? "E  •  Put it back" : null;
+            }
+            return nearbyInteraction != null && stage < 2
+                ? $"E  •  {nearbyInteraction.Prompt}"
+                : null;
         }
 
         private string ObjectiveText()

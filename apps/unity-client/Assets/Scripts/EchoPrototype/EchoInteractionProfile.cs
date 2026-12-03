@@ -1,5 +1,6 @@
 using System;
 using System.Collections.Generic;
+using System.IO;
 using UnityEngine;
 
 namespace Echo.FreePrototype
@@ -372,15 +373,20 @@ namespace Echo.FreePrototype
                 return catalog;
             }
 
-            TextAsset source = Resources.Load<TextAsset>(CatalogResourcePath);
-            if (source == null)
+            string jsonText = TryLoadExternalResourceJson(CatalogResourcePath);
+            if (string.IsNullOrEmpty(jsonText))
             {
-                throw new InvalidOperationException(
-                    $"Missing interaction profile catalog at Resources/{CatalogResourcePath}.json.");
+                TextAsset source = Resources.Load<TextAsset>(CatalogResourcePath);
+                if (source == null)
+                {
+                    throw new InvalidOperationException(
+                        $"Missing interaction profile catalog at Resources/{CatalogResourcePath}.json.");
+                }
+                jsonText = source.text;
             }
 
             EchoInteractionProfileCatalogFile loaded =
-                JsonUtility.FromJson<EchoInteractionProfileCatalogFile>(source.text);
+                JsonUtility.FromJson<EchoInteractionProfileCatalogFile>(jsonText);
             if (loaded == null ||
                 loaded.schemaVersion != ExpectedSchemaVersion ||
                 loaded.interactions == null ||
@@ -406,6 +412,37 @@ namespace Echo.FreePrototype
             catalog = loaded;
             readOnlyProfiles = Array.AsReadOnly(loaded.interactions);
             return catalog;
+        }
+
+        internal static string TryLoadExternalResourceJson(string resourcePath)
+        {
+            string relativeAssetPath = Path.Combine("Assets", "Resources", resourcePath + ".json");
+            string[] roots =
+            {
+                Environment.CurrentDirectory,
+                Application.dataPath
+            };
+
+            foreach (string root in roots)
+            {
+                if (string.IsNullOrEmpty(root))
+                {
+                    continue;
+                }
+
+                DirectoryInfo cursor = new(root);
+                for (int depth = 0; depth < 6 && cursor != null; depth++)
+                {
+                    string candidate = Path.Combine(cursor.FullName, relativeAssetPath);
+                    if (File.Exists(candidate))
+                    {
+                        return File.ReadAllText(candidate);
+                    }
+                    cursor = cursor.Parent;
+                }
+            }
+
+            return null;
         }
     }
 }

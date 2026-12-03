@@ -12,23 +12,23 @@
       "primaryHand": "Right",
       "usesSecondaryHand": true,
       "gripPrimaryLocalPosition": {
-        "x": 0.087,
+        "x": -0.087,
         "y": 0.055,
         "z": 0.0
       },
       "gripPrimaryLocalEuler": {
         "x": 0.0,
-        "y": -90.0,
+        "y": 90.0,
         "z": 0.0
       },
       "gripSecondaryLocalPosition": {
-        "x": -0.087,
+        "x": 0.087,
         "y": 0.055,
         "z": 0.0
       },
       "gripSecondaryLocalEuler": {
         "x": 0.0,
-        "y": 90.0,
+        "y": -90.0,
         "z": 0.0
       },
       "supportPoseLocalPosition": {
@@ -55,14 +55,14 @@
       "stationHeightMeters": 0.78,
       "approachYawDegrees": [
         0.0,
-        -35.0,
-        35.0
+        -20.0,
+        20.0
       ],
-      "approachToleranceDegrees": 22.0,
+      "approachToleranceDegrees": 30.0,
       "holdLocalPositionFromEye": {
         "x": 0.0,
         "y": -0.14,
-        "z": 0.4
+        "z": 0.36
       },
       "holdLocalEulerFromEye": {
         "x": -10.0,
@@ -71,9 +71,9 @@
       },
       "alignSeconds": 0.55,
       "reachSeconds": 1.0,
-      "settleSeconds": 0.3,
+      "settleSeconds": 0.75,
       "holdSeconds": 2.0,
-      "returnSeconds": 1.05,
+      "returnSeconds": 1.15,
       "recoverySeconds": 0.4,
       "keepWorldUp": false,
       "maxTiltDegrees": 35.0,
@@ -133,14 +133,14 @@
         "y": 0.075,
         "z": 0.0
       },
-      "stationDistanceMeters": 0.4,
-      "stationHeightMeters": 0.75,
+      "stationDistanceMeters": 0.42,
+      "stationHeightMeters": 0.82,
       "approachYawDegrees": [
         0.0,
-        -40.0,
-        40.0
+        -20.0,
+        20.0
       ],
-      "approachToleranceDegrees": 25.0,
+      "approachToleranceDegrees": 30.0,
       "holdLocalPositionFromEye": {
         "x": 0.02,
         "y": -0.12,
@@ -153,9 +153,9 @@
       },
       "alignSeconds": 0.5,
       "reachSeconds": 0.85,
-      "settleSeconds": 0.25,
+      "settleSeconds": 0.85,
       "holdSeconds": 2.4,
-      "returnSeconds": 0.9,
+      "returnSeconds": 1.25,
       "recoverySeconds": 0.35,
       "keepWorldUp": false,
       "maxTiltDegrees": 45.0,
@@ -176,13 +176,13 @@
       "primaryHand": "Right",
       "usesSecondaryHand": false,
       "gripPrimaryLocalPosition": {
-        "x": 0.068,
-        "y": 0.062,
+        "x": -0.062,
+        "y": 0.055,
         "z": 0.0
       },
       "gripPrimaryLocalEuler": {
         "x": 0.0,
-        "y": -90.0,
+        "y": 90.0,
         "z": 0.0
       },
       "gripSecondaryLocalPosition": {
@@ -215,18 +215,18 @@
         "y": 0.05,
         "z": 0.0
       },
-      "stationDistanceMeters": 0.4,
-      "stationHeightMeters": 0.75,
+      "stationDistanceMeters": 0.36,
+      "stationHeightMeters": 0.82,
       "approachYawDegrees": [
         0.0,
-        -45.0,
-        45.0
+        -20.0,
+        20.0
       ],
-      "approachToleranceDegrees": 25.0,
+      "approachToleranceDegrees": 30.0,
       "holdLocalPositionFromEye": {
         "x": 0.05,
         "y": -0.22,
-        "z": 0.36
+        "z": 0.34
       },
       "holdLocalEulerFromEye": {
         "x": 0.0,
@@ -235,9 +235,9 @@
       },
       "alignSeconds": 0.5,
       "reachSeconds": 0.9,
-      "settleSeconds": 0.3,
+      "settleSeconds": 0.85,
       "holdSeconds": 1.8,
-      "returnSeconds": 0.95,
+      "returnSeconds": 1.25,
       "recoverySeconds": 0.35,
       "keepWorldUp": true,
       "maxTiltDegrees": 12.0,
@@ -251,15 +251,15 @@
       "interactionId": "suitcase",
       "archetype": "low_handle",
       "dimensionsMeters": {
-        "x": 0.55,
-        "y": 0.35,
-        "z": 0.22
+        "x": 1.35,
+        "y": 0.47,
+        "z": 0.38
       },
       "primaryHand": "Right",
       "usesSecondaryHand": false,
       "gripPrimaryLocalPosition": {
         "x": 0.0,
-        "y": 0.37,
+        "y": 0.49,
         "z": 0.0
       },
       "gripPrimaryLocalEuler": {
@@ -289,26 +289,26 @@
       },
       "lookTargetLocalPosition": {
         "x": 0.0,
-        "y": 0.24,
-        "z": 0.11
+        "y": 0.34,
+        "z": 0.19
       },
       "inspectPivotLocalPosition": {
         "x": 0.0,
         "y": 0.0,
-        "z": -0.11
+        "z": -0.19
       },
-      "stationDistanceMeters": 0.52,
+      "stationDistanceMeters": 0.24,
       "stationHeightMeters": 0.0,
       "approachYawDegrees": [
         0.0,
-        -30.0,
-        30.0
+        -20.0,
+        20.0
       ],
-      "approachToleranceDegrees": 20.0,
+      "approachToleranceDegrees": 30.0,
       "holdLocalPositionFromEye": {
-        "x": 0.1,
-        "y": -0.95,
-        "z": 0.45
+        "x": 0.16,
+        "y": -0.86,
+        "z": 0.42
       },
       "holdLocalEulerFromEye": {
         "x": 0.0,
@@ -317,7 +317,7 @@
       },
       "alignSeconds": 0.6,
       "reachSeconds": 1.15,
-      "settleSeconds": 0.35,
+      "settleSeconds": 0.65,
       "holdSeconds": 1.2,
       "returnSeconds": 1.1,
       "recoverySeconds": 0.45,
@@ -340,23 +340,23 @@
       "primaryHand": "Right",
       "usesSecondaryHand": true,
       "gripPrimaryLocalPosition": {
-        "x": 0.072,
+        "x": -0.072,
         "y": 0.06,
-        "z": 0.011
+        "z": 0.0
       },
       "gripPrimaryLocalEuler": {
         "x": 0.0,
-        "y": -90.0,
+        "y": 90.0,
         "z": 0.0
       },
       "gripSecondaryLocalPosition": {
-        "x": -0.072,
+        "x": 0.072,
         "y": 0.05,
-        "z": -0.008
+        "z": 0.0
       },
       "gripSecondaryLocalEuler": {
         "x": 0.0,
-        "y": 90.0,
+        "y": -90.0,
         "z": 0.0
       },
       "supportPoseLocalPosition": {
@@ -379,18 +379,18 @@
         "y": 0.105,
         "z": 0.0
       },
-      "stationDistanceMeters": 0.44,
-      "stationHeightMeters": 0.75,
+      "stationDistanceMeters": 0.42,
+      "stationHeightMeters": 0.74,
       "approachYawDegrees": [
         0.0,
-        -35.0,
-        35.0
+        -20.0,
+        20.0
       ],
-      "approachToleranceDegrees": 22.0,
+      "approachToleranceDegrees": 30.0,
       "holdLocalPositionFromEye": {
         "x": 0.0,
         "y": -0.16,
-        "z": 0.42
+        "z": 0.36
       },
       "holdLocalEulerFromEye": {
         "x": -16.0,
@@ -399,9 +399,9 @@
       },
       "alignSeconds": 0.6,
       "reachSeconds": 1.05,
-      "settleSeconds": 0.3,
+      "settleSeconds": 0.75,
       "holdSeconds": 2.2,
-      "returnSeconds": 1.05,
+      "returnSeconds": 1.15,
       "recoverySeconds": 0.4,
       "keepWorldUp": false,
       "maxTiltDegrees": 40.0,
@@ -422,13 +422,13 @@
       "primaryHand": "Right",
       "usesSecondaryHand": false,
       "gripPrimaryLocalPosition": {
-        "x": 0.072,
+        "x": -0.07,
         "y": 0.14,
         "z": 0.0
       },
       "gripPrimaryLocalEuler": {
         "x": 0.0,
-        "y": -90.0,
+        "y": 90.0,
         "z": 0.0
       },
       "gripSecondaryLocalPosition": {
@@ -461,14 +461,14 @@
         "y": 0.1,
         "z": 0.0
       },
-      "stationDistanceMeters": 0.38,
+      "stationDistanceMeters": 0.42,
       "stationHeightMeters": 1.05,
       "approachYawDegrees": [
         0.0,
-        -40.0,
-        40.0
+        -20.0,
+        20.0
       ],
-      "approachToleranceDegrees": 25.0,
+      "approachToleranceDegrees": 30.0,
       "holdLocalPositionFromEye": {
         "x": 0.0,
         "y": -0.3,
@@ -481,7 +481,7 @@
       },
       "alignSeconds": 0.5,
       "reachSeconds": 0.9,
-      "settleSeconds": 0.3,
+      "settleSeconds": 0.65,
       "holdSeconds": 1.6,
       "returnSeconds": 0.85,
       "recoverySeconds": 0.35,

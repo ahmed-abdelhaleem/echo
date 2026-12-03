@@ -1064,6 +1064,7 @@ namespace Echo.FreePrototype
         private void BuildMugVisual(Transform propTransform, Vector3 size)
         {
             float radius = size.x * 0.5f;
+            float handleSign = Profile != null && Profile.gripPrimaryLocalPosition.x < 0f ? -1f : 1f;
             CreatePrimitive(
                 PrimitiveType.Cylinder,
                 "Body",
@@ -1076,7 +1077,7 @@ namespace Echo.FreePrototype
                 PrimitiveType.Cube,
                 "Handle",
                 propTransform,
-                new Vector3(radius + 0.015f, size.y * 0.62f, 0f),
+                new Vector3(handleSign * (radius + 0.015f), size.y * 0.62f, 0f),
                 new Vector3(0.03f, 0.05f, 0.014f),
                 accentMaterial,
                 false);

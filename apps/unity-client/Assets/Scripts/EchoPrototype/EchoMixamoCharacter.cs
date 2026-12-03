@@ -39,6 +39,9 @@ namespace Echo.FreePrototype
         /// <summary>True once <see cref="Configure"/> has produced a usable graph.</summary>
         public bool IsGraphValid => graph.IsValid();
 
+        /// <summary>Current blended locomotion value in 0..1.</summary>
+        public float CurrentLocomotion => currentLocomotion;
+
         /// <summary>
         /// Registers the single hook that participates in graph evaluation, or clears it
         /// with null. Registering a hook also switches this component off the legacy
@@ -132,6 +135,8 @@ namespace Echo.FreePrototype
             // Play still matters under manual evaluation: it puts every playable into the
             // Playing state so their local time advances when the graph is evaluated.
             graph.Play();
+            graph.Evaluate(0f);
+            ApplyLegacyVisualGrounding();
             return graph.IsValid();
         }
 
@@ -161,18 +166,29 @@ namespace Echo.FreePrototype
 
                 rigHook?.BeforeGraphEvaluate(frameDelta);
                 graph.Evaluate(frameDelta);
+
+
+
                 rigHook?.AfterGraphEvaluate();
             }
 
             // Deliberately outside the graph-validity guard. A character whose clip
             // failed to load still has a visible mesh that must meet the floor, and
             // this is how it behaved before the graph moved to manual evaluation.
-            // A rig only takes grounding over once its foot IK is actually calibrated
-            // and enabled; until then this must keep running or nothing plants anyone.
-            if (rigHook == null || !rigHook.OwnsGrounding)
+            GroundVisual();
+        }
+
+        /// <summary>
+        /// Plants the visual root unless the rig is genuinely grounding the feet itself,
+        /// in which case running this too would fight it.
+        /// </summary>
+        private void GroundVisual()
+        {
+            if (rigHook != null)
             {
-                ApplyLegacyVisualGrounding();
+                return;
             }
+            ApplyLegacyVisualGrounding();
         }
 
         private void LateUpdate()
@@ -220,6 +236,9 @@ namespace Echo.FreePrototype
                 return;
             }
 
+            visualRoot.localPosition = new Vector3(visualRoot.localPosition.x, 0f, visualRoot.localPosition.z);
+            Physics.SyncTransforms();
+
             Renderer[] renderers = visualRoot.GetComponentsInChildren<Renderer>(true);
             if (renderers.Length == 0)
             {
@@ -239,7 +258,7 @@ namespace Echo.FreePrototype
             float correction = transform.position.y - lowestVisiblePoint;
             if (Mathf.Abs(correction) > 0.0005f)
             {
-                visualRoot.position += Vector3.up * correction;
+                visualRoot.localPosition += Vector3.up * correction;
             }
         }
 

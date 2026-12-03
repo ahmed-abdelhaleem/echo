@@ -3,6 +3,7 @@ using System.Collections.Generic;
 using UnityEngine;
 using UnityEngine.InputSystem;
 using UnityEngine.Rendering;
+using UnityEngine.Rendering.Universal;
 
 namespace Echo.FreePrototype
 {
@@ -13,7 +14,7 @@ namespace Echo.FreePrototype
     [DefaultExecutionOrder(-1000)]
     public sealed class EchoWorldBootstrap : MonoBehaviour
     {
-        private const string PrototypeName = "EchoFreePrototype";
+        public const string PrototypeName = "EchoFreePrototype";
 
         private enum PrototypeScene
         {
@@ -26,6 +27,8 @@ namespace Echo.FreePrototype
         private readonly List<EchoInteractable> bedroomInteractions = new();
         private readonly List<EchoInteractable> streetInteractions = new();
         private readonly List<EchoInteractable> cafeInteractions = new();
+        private VolumeProfile gradeProfile;
+        private ColorAdjustments gradeColor;
         private GUIStyle titleStyle;
         private GUIStyle bodyStyle;
         private GUIStyle labelStyle;
@@ -43,6 +46,9 @@ namespace Echo.FreePrototype
         private Transform cafeRoot;
         private EchoOrbitCamera orbitCamera;
         private EchoThirdPersonCamera thirdPersonCamera;
+        private EchoInteractionCamera bedroomFramingCamera;
+        private EchoInteractionCoordinator bedroomCoordinator;
+        private EchoInteractionCoordinator cafeCoordinator;
         private EchoBedroomVignette bedroomVignette;
         private EchoThirdPersonController bedroomController;
         private Transform bedroomPlayer;
@@ -74,9 +80,30 @@ namespace Echo.FreePrototype
             _ => "harbor-street"
         };
 
+        public EchoBedroomVignette BedroomVignette => bedroomVignette;
+        public EchoPlayableVignette StreetVignette => streetVignette;
+        public EchoPlayableVignette CafeVignette => cafeVignette;
+        public EchoInteractionCoordinator BedroomCoordinator => bedroomCoordinator;
+        public EchoInteractionCoordinator CafeCoordinator => cafeCoordinator;
+        public EchoThirdPersonController BedroomController => bedroomController;
+        public EchoThirdPersonController StreetController => streetController;
+        public EchoThirdPersonController CafeController => cafeController;
+        public Camera MainCamera => mainCamera;
+        public IReadOnlyList<EchoInteractable> BedroomInteractions => bedroomInteractions;
+        public IReadOnlyList<EchoInteractable> StreetInteractions => streetInteractions;
+        public IReadOnlyList<EchoInteractable> CafeInteractions => cafeInteractions;
+        public Transform BedroomRoot => bedroomRoot;
+        public Transform StreetRoot => streetRoot;
+        public Transform CafeRoot => cafeRoot;
+
         [RuntimeInitializeOnLoadMethod(RuntimeInitializeLoadType.AfterSceneLoad)]
         private static void StartPrototype()
         {
+            if (EchoRuntimeVerification.InitializeHarness())
+            {
+                return;
+            }
+
             if (GameObject.Find(PrototypeName) != null)
             {
                 return;
@@ -91,6 +118,7 @@ namespace Echo.FreePrototype
             DisableTemplateObjects();
             ConfigureAtmosphere();
             CreateMaterials();
+            CreatePostProcessing();
             streetRoot = CreateSceneRoot("Scene_HarborStreet");
             BuildDiorama(streetRoot);
             CreateStreetLighting(streetRoot);
@@ -118,15 +146,15 @@ namespace Echo.FreePrototype
 
             if (activeScene == PrototypeScene.HarborStreet && warmWindowLight != null)
             {
-                warmWindowLight.intensity = 5.2f + Mathf.Sin(Time.time * 1.7f) * 0.18f + choicePulse;
+                warmWindowLight.intensity = 2.4f + Mathf.Sin(Time.time * 1.7f) * 0.1f + choicePulse;
             }
             if (activeScene == PrototypeScene.Bedroom && bedroomLampLight != null)
             {
-                bedroomLampLight.intensity = 6.8f + Mathf.Sin(Time.time * 1.25f) * 0.12f + choicePulse;
+                bedroomLampLight.intensity = 2.6f + Mathf.Sin(Time.time * 1.25f) * 0.08f + choicePulse;
             }
             if (activeScene == PrototypeScene.CafeShop && cafePendantLight != null)
             {
-                cafePendantLight.intensity = 5.4f + Mathf.Sin(Time.time * 1.45f) * 0.14f + choicePulse;
+                cafePendantLight.intensity = 2.5f + Mathf.Sin(Time.time * 1.45f) * 0.1f + choicePulse;
             }
 
         }
@@ -166,6 +194,90 @@ namespace Echo.FreePrototype
             }
         }
 
+        /// <summary>
+        /// Builds the global grade every scene renders through.
+        ///
+        /// <para>
+        /// The prototype disables the scene's own volumes so it can own its look, and
+        /// then never made one of its own — so it was rendering with no tonemapper at
+        /// all. That is what produced the flat blown-out ceiling and the banded wall
+        /// gradients: with HDR lighting and no tonemap, everything a light pushes past
+        /// white clips to a solid colour, and the shallow gradients that survive get
+        /// quantised on the way to an 8-bit buffer. A tonemapper is not a stylistic
+        /// flourish here, it is the thing that turns light values into an image.
+        /// </para>
+        /// </summary>
+        private void CreatePostProcessing()
+        {
+            GameObject volumeObject = new("Echo_Grade");
+            volumeObject.transform.SetParent(transform, false);
+            Volume volume = volumeObject.AddComponent<Volume>();
+            volume.isGlobal = true;
+            volume.priority = 100f;
+
+            gradeProfile = ScriptableObject.CreateInstance<VolumeProfile>();
+            gradeProfile.name = "Echo_GradeProfile";
+            volume.sharedProfile = gradeProfile;
+
+            // Neutral rather than ACES: ACES pushes saturated lights hard toward white,
+            // and the whole room is lit by two saturated practicals.
+            Tonemapping tonemapping = gradeProfile.Add<Tonemapping>(true);
+            tonemapping.mode.overrideState = true;
+            tonemapping.mode.value = TonemappingMode.Neutral;
+
+            gradeColor = gradeProfile.Add<ColorAdjustments>(true);
+            gradeColor.postExposure.overrideState = true;
+            gradeColor.postExposure.value = 0.15f;
+            gradeColor.contrast.overrideState = true;
+            gradeColor.contrast.value = 8f;
+            // The scenes are lit almost entirely by strongly coloured practicals, which
+            // arrive at the eye already saturated; leaving grading saturation at zero on
+            // top of that is what made a bedroom read as a nightclub.
+            gradeColor.saturation.overrideState = true;
+            gradeColor.saturation.value = -12f;
+
+            Bloom bloom = gradeProfile.Add<Bloom>(true);
+            bloom.threshold.overrideState = true;
+            bloom.threshold.value = 1.1f;
+            bloom.intensity.overrideState = true;
+            bloom.intensity.value = 0.55f;
+            bloom.scatter.overrideState = true;
+            bloom.scatter.value = 0.65f;
+
+            Vignette vignette = gradeProfile.Add<Vignette>(true);
+            vignette.intensity.overrideState = true;
+            vignette.intensity.value = 0.28f;
+            vignette.smoothness.overrideState = true;
+            vignette.smoothness.value = 0.45f;
+
+            // Sub-pixel noise costs nothing and is the standard cure for the banding
+            // that shallow gradients across a large wall produce in an 8-bit buffer.
+            FilmGrain grain = gradeProfile.Add<FilmGrain>(true);
+            grain.type.overrideState = true;
+            grain.type.value = FilmGrainLookup.Thin1;
+            grain.intensity.overrideState = true;
+            grain.intensity.value = 0.18f;
+            grain.response.overrideState = true;
+            grain.response.value = 0.8f;
+        }
+
+        /// <summary>
+        /// Nudges the shared grade per scene, so the bedroom, the street and the café read
+        /// as different times of day without each one needing its own profile.
+        /// </summary>
+        /// <param name="postExposure">Stops of exposure applied after tonemapping.</param>
+        /// <param name="saturation">Saturation trim, in the -100..100 the volume uses.</param>
+        private void SetGrade(float postExposure, float saturation)
+        {
+            if (gradeColor == null)
+            {
+                return;
+            }
+
+            gradeColor.postExposure.value = postExposure;
+            gradeColor.saturation.value = saturation;
+        }
+
         private static void ConfigureAtmosphere()
         {
             RenderSettings.fog = true;
@@ -185,20 +297,27 @@ namespace Echo.FreePrototype
             AddMaterial("Sidewalk", new Color(0.34f, 0.38f, 0.43f), 0.2f);
             AddMaterial("Stone", new Color(0.52f, 0.54f, 0.56f), 0.35f);
             AddMaterial("Cream", new Color(0.84f, 0.76f, 0.65f), 0.28f);
-            AddMaterial("Terracotta", new Color(0.62f, 0.23f, 0.19f), 0.24f);
+            AddMaterial("Terracotta", new Color(0.55f, 0.31f, 0.26f), 0.22f);
             AddMaterial("Ocean", new Color(0.05f, 0.38f, 0.48f), 0.55f);
             AddMaterial("Teal", new Color(0.035f, 0.24f, 0.28f), 0.4f);
-            AddMaterial("Gold", new Color(0.95f, 0.57f, 0.18f), 0.55f, new Color(0.75f, 0.28f, 0.04f));
+            AddMaterial("Gold", new Color(0.82f, 0.62f, 0.34f), 0.5f, new Color(0.22f, 0.11f, 0.03f));
             AddMaterial("WarmWindow", new Color(0.92f, 0.48f, 0.2f), 0.65f, new Color(1.8f, 0.56f, 0.13f));
             AddMaterial("CoolWindow", new Color(0.08f, 0.23f, 0.35f), 0.85f, new Color(0.03f, 0.22f, 0.4f));
+            // Glass seen from inside a dark room at night is nearly black and very
+            // smooth: it reads as a window because of what it reflects and the faint
+            // spill around its frame, not because it glows. Giving it emission made it
+            // the brightest thing in the bedroom and it read as a lightbox on the wall.
+            AddMaterial("NightGlass", new Color(0.035f, 0.05f, 0.075f), 0.94f);
+            AddMaterial("NightSky", new Color(0.055f, 0.075f, 0.12f), 0.05f);
+            AddMaterial("RainStreak", new Color(0.5f, 0.62f, 0.72f), 0.9f);
             AddMaterial("White", new Color(0.91f, 0.91f, 0.86f), 0.2f);
             AddMaterial("Charcoal", new Color(0.055f, 0.06f, 0.075f), 0.45f);
-            AddMaterial("Wood", new Color(0.32f, 0.15f, 0.075f), 0.25f);
+            AddMaterial("Wood", new Color(0.3f, 0.19f, 0.13f), 0.22f);
             AddMaterial("Leaf", new Color(0.08f, 0.34f, 0.21f), 0.15f);
             AddMaterial("LeafLight", new Color(0.19f, 0.48f, 0.25f), 0.15f);
             AddMaterial("Water", new Color(0.04f, 0.52f, 0.7f), 0.9f, new Color(0.02f, 0.16f, 0.22f));
-            AddMaterial("Rose", new Color(0.67f, 0.19f, 0.3f), 0.32f);
-            AddMaterial("Indigo", new Color(0.18f, 0.2f, 0.46f), 0.3f);
+            AddMaterial("Rose", new Color(0.55f, 0.29f, 0.33f), 0.28f);
+            AddMaterial("Indigo", new Color(0.19f, 0.2f, 0.31f), 0.22f);
             AddMaterial("Skin1", new Color(0.58f, 0.32f, 0.19f), 0.35f);
             AddMaterial("Skin2", new Color(0.84f, 0.58f, 0.39f), 0.35f);
             AddMaterial("Skin3", new Color(0.36f, 0.18f, 0.1f), 0.35f);
@@ -412,11 +531,11 @@ namespace Echo.FreePrototype
                 Vector3.one, root);
             CreatePolyHavenModel(
                 "desk_lamp_arm_01", "BedroomArt_DeskLamp",
-                new Vector3(3.75f, 0.84f, 2.18f), Quaternion.Euler(0f, -24f, 0f),
+                new Vector3(4.05f, 0.84f, 2.28f), Quaternion.Euler(0f, -24f, 0f),
                 Vector3.one * 0.72f, root);
             CreatePolyHavenModel(
                 "binder_notebook", "BedroomArt_Notebook",
-                new Vector3(2.95f, 0.84f, 2.15f), Quaternion.Euler(0f, 14f, 0f),
+                new Vector3(2.75f, 0.84f, 2.22f), Quaternion.Euler(0f, 14f, 0f),
                 Vector3.one * 0.85f, root);
             CreatePolyHavenModel(
                 "potted_plant_01", "BedroomArt_Plant",
@@ -426,33 +545,72 @@ namespace Echo.FreePrototype
             // pickup action can carry the whole photograph as a single object.
             bedroomPhotoGroup = new GameObject("BedroomArt_PhotoGroup").transform;
             bedroomPhotoGroup.SetParent(root, false);
-            bedroomPhotoGroup.localPosition = new Vector3(-1.72f, 0.55f, 2.23f);
+            bedroomPhotoGroup.localPosition = new Vector3(-1.72f, 0.55f, 2.02f);
+            bedroomPhotoGroup.localRotation = Quaternion.Euler(0f, 180f, 0f);
             GameObject photoFrame = CreatePolyHavenModel(
                 "standing_picture_frame_01", "BedroomArt_Photo",
-                Vector3.zero, Quaternion.Euler(-90f, -8f, 0f),
+                Vector3.zero, Quaternion.Euler(-90f, 172f, 0f),
                 Vector3.one * 1.65f, bedroomPhotoGroup);
             if (photoFrame != null)
             {
                 Box(
                     "BedroomArt_PhotoMat",
-                    new Vector3(0f, 0.26f, -0.12f),
+                    new Vector3(0f, 0.26f, 0.12f),
                     new Vector3(0.46f, 0.55f, 0.026f),
                     "Gold",
                     bedroomPhotoGroup,
-                    Quaternion.Euler(0f, -8f, 0f));
+                    Quaternion.Euler(0f, 172f, 0f));
                 Box(
                     "BedroomArt_PhotoImage",
-                    new Vector3(0f, 0.26f, -0.14f),
+                    new Vector3(0f, 0.26f, 0.14f),
                     new Vector3(0.33f, 0.42f, 0.018f),
                     "Rose",
                     bedroomPhotoGroup,
-                    Quaternion.Euler(0f, -8f, 0f));
+                    Quaternion.Euler(0f, 172f, 0f));
+            }
+            else
+            {
+                Box(
+                    "BedroomArt_PhotoFrame",
+                    new Vector3(0f, 0.12f, 0f),
+                    new Vector3(0.18f, 0.24f, 0.02f),
+                    "Wood",
+                    bedroomPhotoGroup,
+                    Quaternion.Euler(8f, 0f, 0f));
+                Box(
+                    "BedroomArt_PhotoMat",
+                    new Vector3(0f, 0.12f, 0.012f),
+                    new Vector3(0.16f, 0.21f, 0.005f),
+                    "Cream",
+                    bedroomPhotoGroup,
+                    Quaternion.Euler(8f, 0f, 0f));
+                Box(
+                    "BedroomArt_PhotoImage",
+                    new Vector3(0f, 0.12f, 0.015f),
+                    new Vector3(0.14f, 0.18f, 0.005f),
+                    "Rose",
+                    bedroomPhotoGroup,
+                    Quaternion.Euler(8f, 0f, 0f));
             }
             GameObject suitcaseModel = CreatePolyHavenModel(
                 "vintage_suitcase", "BedroomArt_Suitcase",
-                new Vector3(-3.9f, 0f, -2.3f), Quaternion.Euler(0f, 8f, 0f),
+                new Vector3(-3.65f, 0f, -2.1f), Quaternion.Euler(0f, 0f, 0f),
                 Vector3.one * 0.78f, root);
-            bedroomSuitcase = suitcaseModel != null ? suitcaseModel.transform : null;
+            if (suitcaseModel != null)
+            {
+                bedroomSuitcase = suitcaseModel.transform;
+            }
+            else
+            {
+                Transform suitcase = new GameObject("BedroomArt_Suitcase").transform;
+                suitcase.SetParent(root, false);
+                suitcase.localPosition = new Vector3(-3.65f, 0f, -2.1f);
+                suitcase.localRotation = Quaternion.Euler(0f, 0f, 0f);
+                Box("SuitcaseBody", new Vector3(0f, 0.235f, 0f), new Vector3(1.35f, 0.47f, 0.38f), "Terracotta", suitcase);
+                Box("SuitcaseHandle", new Vector3(0f, 0.49f, 0f), new Vector3(0.24f, 0.06f, 0.06f), "Charcoal", suitcase);
+                Box("SuitcaseStraps", new Vector3(0f, 0.235f, 0f), new Vector3(1.37f, 0.48f, 0.12f), "Wood", suitcase);
+                bedroomSuitcase = suitcase;
+            }
             CreatePolyHavenModel(
                 "alarm_clock_01", "BedroomArt_AlarmClock",
                 new Vector3(-2.02f, 0.55f, 2.23f), Quaternion.Euler(0f, 8f, 0f),
@@ -478,44 +636,57 @@ namespace Echo.FreePrototype
         {
             Transform phone = new GameObject("BedroomArt_Phone").transform;
             phone.SetParent(root, false);
-            phone.localPosition = new Vector3(3.4f, 0.85f, 2.1f);
-            phone.localRotation = Quaternion.Euler(0f, -18f, 0f);
-            Box("PhoneBody", Vector3.zero, new Vector3(0.38f, 0.055f, 0.72f), "Charcoal", phone);
-            Box("PhoneScreen", new Vector3(0f, 0.034f, 0f), new Vector3(0.34f, 0.012f, 0.65f), "CoolWindow", phone);
+            phone.localPosition = new Vector3(3.25f, 0.84f, 1.84f);
+            phone.localRotation = Quaternion.Euler(-90f, 180f, 0f);
+            Box("PhoneBody", new Vector3(0f, 0.075f, 0f), new Vector3(0.075f, 0.15f, 0.008f), "Charcoal", phone);
+            Box("PhoneScreen", new Vector3(0f, 0.075f, 0.0045f), new Vector3(0.068f, 0.14f, 0.002f), "CoolWindow", phone);
             GameObject phoneGlowObject = new("PhoneNotificationGlow");
             phoneGlowObject.transform.SetParent(phone, false);
-            phoneGlowObject.transform.localPosition = new Vector3(0f, 0.18f, 0f);
+            phoneGlowObject.transform.localPosition = new Vector3(0f, 0.075f, 0.05f);
             Light phoneGlow = phoneGlowObject.AddComponent<Light>();
             phoneGlow.type = LightType.Point;
             phoneGlow.color = new Color(0.16f, 0.52f, 1f);
-            phoneGlow.range = 1.8f;
-            phoneGlow.intensity = 1.8f;
+            phoneGlow.range = 1.2f;
+            phoneGlow.intensity = 1.5f;
             phoneGlow.shadows = LightShadows.None;
 
             Transform mug = new GameObject("BedroomArt_Mug").transform;
             mug.SetParent(root, false);
-            mug.localPosition = new Vector3(3.95f, 0.82f, 1.88f);
-            Cylinder("MugBody", Vector3.zero, new Vector3(0.16f, 0.2f, 0.16f), "Gold", mug);
+            mug.localPosition = new Vector3(3.85f, 0.84f, 1.84f);
+            mug.localRotation = Quaternion.Euler(0f, 180f, 0f);
+            Cylinder("MugBody", new Vector3(0f, 0.05f, 0f), new Vector3(0.09f, 0.05f, 0.09f), "Gold", mug);
             Cylinder(
                 "MugDarkTop",
-                new Vector3(0f, 0.205f, 0f),
-                new Vector3(0.135f, 0.012f, 0.135f),
+                new Vector3(0f, 0.098f, 0f),
+                new Vector3(0.078f, 0.005f, 0.078f),
                 "Charcoal",
                 mug);
+            Box("MugHandle", new Vector3(-0.055f, 0.055f, 0f), new Vector3(0.025f, 0.045f, 0.014f), "Gold", mug);
             bedroomMug = mug;
             bedroomPhone = phone;
         }
 
         private void BuildBedroomCollision(Transform root)
         {
+            // The floor needs collision, not just a surface to look at. Box() strips the
+            // collider off every primitive it builds, so nothing in this room was
+            // physically under the character's feet — the foot probe found no ground, the
+            // leg IK had nothing to hold the feet to, and a crouch therefore sank the
+            // whole body instead of bending the knees. Everything downstream of that read
+            // as an arm that could not reach.
+            CreateFurnitureCollider(
+                "BedroomCollision_Floor",
+                new Vector3(0f, -0.25f, 0f),
+                new Vector3(10f, 0.5f, 8f),
+                root);
             CreateFurnitureCollider("BedroomCollision_LeftWall", new Vector3(-4.65f, 1.65f, 0f), new Vector3(0.3f, 3.3f, 7.7f), root);
             CreateFurnitureCollider("BedroomCollision_RightWall", new Vector3(4.65f, 1.65f, 0f), new Vector3(0.3f, 3.3f, 7.7f), root);
             CreateFurnitureCollider("BedroomCollision_BackWall", new Vector3(0f, 1.65f, 3.67f), new Vector3(9.3f, 3.3f, 0.3f), root);
-            CreateFurnitureCollider("BedroomCollision_Bed", new Vector3(-3.45f, 0.52f, 3.3f), new Vector3(2.65f, 1.05f, 1.35f), root);
-            CreateFurnitureCollider("BedroomCollision_Nightstand", new Vector3(-1.72f, 0.4f, 2.3f), new Vector3(0.8f, 0.8f, 0.8f), root);
-            CreateFurnitureCollider("BedroomCollision_Chair", new Vector3(1.95f, 0.55f, -0.55f), new Vector3(1f, 1.2f, 1f), root);
-            CreateFurnitureCollider("BedroomCollision_Desk", new Vector3(3.35f, 0.55f, 2.15f), new Vector3(2.25f, 1.1f, 0.95f), root);
-            CreateFurnitureCollider("BedroomCollision_Cabinet", new Vector3(3.55f, 0.8f, 3.45f), new Vector3(2.5f, 1.6f, 0.7f), root);
+            CreateFurnitureCollider("BedroomCollision_Bed", new Vector3(-3.45f, 0.42f, 3.3f), new Vector3(2.4f, 0.84f, 1.15f), root);
+            CreateFurnitureCollider("BedroomCollision_Nightstand", new Vector3(-1.72f, 0.27f, 2.25f), new Vector3(0.58f, 0.54f, 0.54f), root);
+            CreateFurnitureCollider("BedroomCollision_Chair", new Vector3(1.95f, 0.45f, -0.55f), new Vector3(0.75f, 0.9f, 0.75f), root);
+            CreateFurnitureCollider("BedroomCollision_Desk", new Vector3(3.35f, 0.41f, 2.15f), new Vector3(1.6f, 0.82f, 0.75f), root);
+            CreateFurnitureCollider("BedroomCollision_Cabinet", new Vector3(3.55f, 0.7f, 3.45f), new Vector3(1.7f, 1.4f, 0.55f), root);
         }
 
         private static void CreateFurnitureCollider(string objectName, Vector3 position, Vector3 size, Transform root)
@@ -534,12 +705,12 @@ namespace Echo.FreePrototype
                 "photograph",
                 "Examine the photograph",
                 "The photograph catches Noor mid-laugh, before the apartment became a place full of careful silences.",
-                new Vector3(-1.72f, 0.81f, 1.77f), 0, false, root);
+                new Vector3(-1.72f, 0.81f, 1.56f), 0, false, root);
             CreateBedroomInteraction(
                 "phone",
                 "Read the waiting message",
                 "The message has been waiting for twenty-three minutes: “Are you really okay?”",
-                new Vector3(3.4f, 0.8f, 1.65f), 1, false, root);
+                new Vector3(3.25f, 0.84f, 1.65f), 1, false, root);
             CreateBedroomInteraction(
                 "bed",
                 "Notice the unmade bed",
@@ -554,12 +725,12 @@ namespace Echo.FreePrototype
                 "mug",
                 "Inspect the repaired mug",
                 "The rim is chipped. Someone repaired it carefully enough to keep using.",
-                new Vector3(4.25f, 0.8f, 1.48f), 0, true, root);
+                new Vector3(3.85f, 0.84f, 1.65f), 0, true, root);
             CreateBedroomInteraction(
                 "suitcase",
                 "Look at the half-packed suitcase",
                 "The suitcase contains the practical things. The impossible things stay scattered around the room.",
-                new Vector3(-4.1f, 0.35f, -2f), 0, true, root);
+                new Vector3(-3.65f, 0.35f, -1.75f), 0, true, root);
         }
 
         private void CreateBedroomInteraction(
@@ -696,11 +867,19 @@ namespace Echo.FreePrototype
 
         private void BuildBedroomWindow(Transform root)
         {
+            // A dim exterior plane behind the glass, so the window has something beyond
+            // it instead of being a flat panel set into the wall.
+            Box(
+                "Bedroom_WindowNight",
+                new Vector3(1.1f, 2f, 3.8f),
+                new Vector3(3.4f, 1.9f, 0.05f),
+                "NightSky",
+                root);
             GameObject windowGlass = Box(
                 "Bedroom_WindowGlass",
                 new Vector3(1.1f, 2f, 3.63f),
                 new Vector3(3.1f, 1.55f, 0.08f),
-                "CoolWindow",
+                "NightGlass",
                 root);
             Box("Bedroom_WindowTop", new Vector3(1.1f, 2.88f, 3.47f), new Vector3(3.4f, 0.18f, 0.18f), "Charcoal", root);
             Box("Bedroom_WindowBottom", new Vector3(1.1f, 1.12f, 3.47f), new Vector3(3.4f, 0.18f, 0.18f), "Charcoal", root);
@@ -708,17 +887,22 @@ namespace Echo.FreePrototype
             Box("Bedroom_WindowRight", new Vector3(2.75f, 2f, 3.47f), new Vector3(0.18f, 1.9f, 0.18f), "Charcoal", root);
             Box("Bedroom_WindowCenter", new Vector3(1.1f, 2f, 3.43f), new Vector3(0.1f, 1.75f, 0.14f), "Charcoal", root);
 
-            for (int i = 0; i < 7; i++)
+            // Static emissive sticks on the glass read as scratches, not weather. These
+            // are thinner, unlit, and the runner below actually moves them down the pane.
+            GameObject rainRoot = new("Bedroom_RainStreaks");
+            rainRoot.transform.SetParent(root, false);
+            for (int i = 0; i < 14; i++)
             {
-                float x = -0.15f + i * 0.42f;
+                float x = -0.28f + i * 0.21f;
                 Box(
                     $"Bedroom_Rain{i}",
-                    new Vector3(x, 1.45f + (i % 3) * 0.45f, 3.33f),
-                    new Vector3(0.025f, 0.48f, 0.025f),
-                    "Water",
-                    root,
-                    Quaternion.Euler(0f, 0f, -9f));
+                    new Vector3(x, 2f, 3.56f),
+                    new Vector3(0.008f, 0.16f + (i % 4) * 0.07f, 0.008f),
+                    "RainStreak",
+                    rainRoot.transform,
+                    Quaternion.Euler(0f, 0f, -7f));
             }
+            rainRoot.AddComponent<EchoRainStreaks>().Configure(1.18f, 2.82f);
 
             CreateInspectable(
                 windowGlass,
@@ -825,6 +1009,11 @@ namespace Echo.FreePrototype
 
             BuildCafeCounter(root);
             BuildCafeTables(root);
+            CreateFurnitureCollider(
+                "CafeCollision_Floor",
+                new Vector3(0f, -0.25f, 0f),
+                new Vector3(12.5f, 0.5f, 10f),
+                root);
             BuildCafeWindowAndDoor(root);
             BuildCafeShelves(root);
             BuildCafeSetDressing(root);
@@ -874,7 +1063,7 @@ namespace Echo.FreePrototype
                 Vector3.one, root);
             CreatePolyHavenModel(
                 "carrot_cake", "CafeArt_CounterCake",
-                new Vector3(3.5f, 1.72f, 2.55f), Quaternion.Euler(-90f, -30f, 0f),
+                new Vector3(3.5f, 1.05f, 2.55f), Quaternion.Euler(-90f, -30f, 0f),
                 Vector3.one, root);
 
             CreateFurnitureCollider(
@@ -894,29 +1083,49 @@ namespace Echo.FreePrototype
             Transform counter = new GameObject("CafeInterior_Counter").transform;
             counter.SetParent(root);
             counter.position = new Vector3(2.8f, 0f, 2.8f);
-            Box("CounterBody", new Vector3(0f, 0.78f, 0f), new Vector3(5.5f, 1.55f, 1.4f), "Teal", counter);
-            Box("CounterTop", new Vector3(0f, 1.62f, 0f), new Vector3(5.8f, 0.18f, 1.7f), "Wood", counter);
-            Box("EspressoBody", new Vector3(1.25f, 2.05f, 0.1f), new Vector3(1.55f, 0.75f, 0.75f), "Charcoal", counter);
-            Cylinder("EspressoDialA", new Vector3(0.92f, 2.15f, -0.43f), new Vector3(0.12f, 0.08f, 0.12f), "Gold", counter, Quaternion.Euler(90f, 0f, 0f));
-            Cylinder("EspressoDialB", new Vector3(1.45f, 2.15f, -0.43f), new Vector3(0.12f, 0.08f, 0.12f), "Gold", counter, Quaternion.Euler(90f, 0f, 0f));
+            Box("CounterBody", new Vector3(0f, 0.48f, 0f), new Vector3(5.5f, 0.96f, 1.4f), "Teal", counter);
+            Box("CounterTop", new Vector3(0f, 1.005f, 0f), new Vector3(5.8f, 0.09f, 1.5f), "Wood", counter);
+            CreateFurnitureCollider(
+                "CafeCollision_Counter",
+                new Vector3(2.8f, 0.525f, 2.8f),
+                new Vector3(5.6f, 1.05f, 1.3f),
+                root);
+            Box("EspressoBody", new Vector3(1.25f, 1.42f, 0.1f), new Vector3(1.55f, 0.75f, 0.75f), "Charcoal", counter);
+            Cylinder("EspressoDialA", new Vector3(0.92f, 1.52f, -0.43f), new Vector3(0.12f, 0.08f, 0.12f), "Gold", counter, Quaternion.Euler(90f, 0f, 0f));
+            Cylinder("EspressoDialB", new Vector3(1.45f, 1.52f, -0.43f), new Vector3(0.12f, 0.08f, 0.12f), "Gold", counter, Quaternion.Euler(90f, 0f, 0f));
             GameObject pastryCase = Box(
                 "PastryCase",
-                new Vector3(-1.45f, 2.02f, 0f),
+                new Vector3(-1.45f, 1.41f, 0f),
                 new Vector3(1.75f, 0.72f, 0.85f),
                 "CoolWindow",
                 counter);
             for (int i = 0; i < 3; i++)
             {
-                Sphere($"Pastry{i}", new Vector3(-1.95f + i * 0.5f, 1.93f, -0.48f), Vector3.one * 0.2f, i == 1 ? "Rose" : "Gold", counter);
+                Sphere($"Pastry{i}", new Vector3(-1.95f + i * 0.5f, 1.32f, -0.48f), Vector3.one * 0.2f, i == 1 ? "Rose" : "Gold", counter);
             }
             CreateInspectable(
                 pastryCase,
                 "Only three pastries remain. One has been turned so its imperfect side faces the wall.");
 
-            GameObject tipJar = Cylinder("TipJar", new Vector3(-0.15f, 1.98f, -0.18f), new Vector3(0.3f, 0.34f, 0.3f), "CoolWindow", counter);
-            cafeTipJar = tipJar.transform;
+            Transform tipJar = new GameObject("TipJar").transform;
+            tipJar.SetParent(counter, false);
+            tipJar.localPosition = new Vector3(-0.15f, 1.05f, -0.58f);
+            tipJar.localRotation = Quaternion.Euler(0f, 180f, 0f);
+            GameObject tipJarBody = Cylinder(
+                "TipJarBody",
+                new Vector3(0f, 0.1f, 0f),
+                new Vector3(0.14f, 0.1f, 0.14f),
+                "CoolWindow",
+                tipJar);
+            Cylinder(
+                "TipJarLid",
+                new Vector3(0f, 0.195f, 0f),
+                new Vector3(0.145f, 0.006f, 0.145f),
+                "Gold",
+                tipJar);
+            cafeTipJar = tipJar;
             CreateInspectable(
-                tipJar,
+                tipJarBody,
                 "The tip jar holds two coins and a folded paper star.");
         }
 
@@ -939,8 +1148,8 @@ namespace Echo.FreePrototype
                     Vector3.one, root);
                 CreateFurnitureCollider(
                     $"CafeCollision_Table_{i}",
-                    new Vector3(-2.7f, 0.55f, z),
-                    new Vector3(1.35f, 1.1f, 1.35f),
+                    new Vector3(-2.7f, 0.37f, z),
+                    new Vector3(0.95f, 0.74f, 0.95f),
                     root);
             }
 
@@ -953,16 +1162,25 @@ namespace Echo.FreePrototype
                 new Vector3(-2.7f, 3.65f, 1.25f), Quaternion.Euler(-90f, 0f, 0f),
                 Vector3.one * 0.82f, root);
 
-            GameObject sketchbook = Box(
-                "ForgottenSketchbook",
-                new Vector3(-2.7f, 1.23f, -1.35f),
-                new Vector3(0.88f, 0.08f, 0.68f),
+            Transform sketchbook = new GameObject("ForgottenSketchbook").transform;
+            sketchbook.SetParent(root, false);
+            sketchbook.localPosition = new Vector3(-2.7f, 0.74f, -1.72f);
+            sketchbook.localRotation = Quaternion.Euler(-90f, 180f, 0f);
+            GameObject sketchbookCover = Box(
+                "SketchbookCover",
+                new Vector3(0f, 0.105f, 0f),
+                new Vector3(0.15f, 0.21f, 0.02f),
                 "Rose",
-                root,
-                Quaternion.Euler(0f, -14f, 0f));
-            cafeSketchbook = sketchbook.transform;
+                sketchbook);
+            Box(
+                "SketchbookPage",
+                new Vector3(0f, 0.105f, 0.011f),
+                new Vector3(0.13f, 0.19f, 0.002f),
+                "Cream",
+                sketchbook);
+            cafeSketchbook = sketchbook;
             CreateInspectable(
-                sketchbook,
+                sketchbookCover,
                 "A name is written inside the cover. The last page is a careful drawing of this room.");
         }
 
@@ -974,7 +1192,7 @@ namespace Echo.FreePrototype
                 "sketchbook",
                 "Open the forgotten sketchbook",
                 "A name is written inside. The final page is a patient drawing of this café, including Amira behind the counter.",
-                new Vector3(-2.7f, 0.85f, -1.35f), 0, false, root);
+                new Vector3(-2.7f, 0.74f, -1.85f), 0, false, root);
             CreateSceneInteraction(
                 cafeInteractions,
                 "door",
@@ -986,7 +1204,7 @@ namespace Echo.FreePrototype
                 "tip_jar",
                 "Inspect the tip jar",
                 "Two coins sit beside a folded paper star with a tiny thank-you written inside.",
-                new Vector3(2.65f, 0.85f, 2.0f), 0, true, root);
+                new Vector3(2.65f, 0.85f, 1.85f), 0, true, root);
             CreateSceneInteraction(
                 cafeInteractions,
                 "pastries",
@@ -1532,29 +1750,35 @@ namespace Echo.FreePrototype
             sunObject.transform.rotation = Quaternion.Euler(42f, 24f, 0f);
             bedroomSun = sunObject.AddComponent<Light>();
             bedroomSun.type = LightType.Directional;
-            bedroomSun.color = new Color(0.34f, 0.48f, 0.78f);
-            bedroomSun.intensity = 0.62f;
+            bedroomSun.color = new Color(0.55f, 0.63f, 0.82f);
+            bedroomSun.intensity = 0.5f;
             bedroomSun.shadows = LightShadows.Soft;
-            bedroomSun.shadowStrength = 0.68f;
+            bedroomSun.shadowStrength = 0.55f;
 
             GameObject lampObject = new("Bedroom_LampGlow");
             lampObject.transform.SetParent(root);
             lampObject.transform.localPosition = new Vector3(5.05f, 2.55f, 1.25f);
             bedroomLampLight = lampObject.AddComponent<Light>();
             bedroomLampLight.type = LightType.Point;
-            bedroomLampLight.color = new Color(1f, 0.48f, 0.2f);
-            bedroomLampLight.range = 8.5f;
-            bedroomLampLight.intensity = 6.8f;
-            bedroomLampLight.shadows = LightShadows.None;
+            // A warm bulb, not a sodium flare. The old colour had barely a fifth of its
+            // green and a twentieth of its blue, so every surface it touched went to pure
+            // orange with no material colour left in it.
+            bedroomLampLight.color = new Color(1f, 0.74f, 0.5f);
+            bedroomLampLight.range = 7.5f;
+            bedroomLampLight.intensity = 2.6f;
+            // The key light casts. Nothing in the room read as sitting on the floor
+            // because the only shadow-casting light was the weak directional one.
+            bedroomLampLight.shadows = LightShadows.Soft;
+            bedroomLampLight.shadowStrength = 0.6f;
 
             GameObject windowObject = new("Bedroom_WindowGlow");
             windowObject.transform.SetParent(root);
             windowObject.transform.localPosition = new Vector3(1.3f, 3.1f, 3.75f);
             Light windowGlow = windowObject.AddComponent<Light>();
             windowGlow.type = LightType.Point;
-            windowGlow.color = new Color(0.16f, 0.36f, 0.78f);
-            windowGlow.range = 8f;
-            windowGlow.intensity = 3.2f;
+            windowGlow.color = new Color(0.5f, 0.62f, 0.85f);
+            windowGlow.range = 7f;
+            windowGlow.intensity = 1.3f;
             windowGlow.shadows = LightShadows.None;
 
             GameObject fillObject = new("Bedroom_SoftFill");
@@ -1562,9 +1786,12 @@ namespace Echo.FreePrototype
             fillObject.transform.localPosition = new Vector3(-0.8f, 4.1f, -1.2f);
             Light fill = fillObject.AddComponent<Light>();
             fill.type = LightType.Point;
-            fill.color = new Color(1f, 0.77f, 0.61f);
-            fill.range = 11f;
-            fill.intensity = 3.6f;
+            // Near-neutral, and weak. A second strongly warm source is what left the room
+            // with no neutral surface anywhere: warm key, warm fill, cool window, and
+            // every wall reading as one of the three.
+            fill.color = new Color(0.82f, 0.84f, 0.92f);
+            fill.range = 10f;
+            fill.intensity = 0.9f;
             fill.shadows = LightShadows.None;
 
             root.gameObject.AddComponent<EchoBedroomAmbience>();
@@ -1695,7 +1922,7 @@ namespace Echo.FreePrototype
                 1.1f);
             actions.RegisterFocus("bed", bedroomRoot.Find("BedroomArt_Bed"));
 
-            EchoInteractionCoordinator coordinator = CreateBedroomInteractionCoordinator();
+            bedroomCoordinator = CreateBedroomInteractionCoordinator();
 
             bedroomVignette = gameObject.AddComponent<EchoBedroomVignette>();
             bedroomVignette.Configure(
@@ -1704,7 +1931,7 @@ namespace Echo.FreePrototype
                 bedroomController,
                 bedroomInteractions,
                 actions,
-                coordinator);
+                bedroomCoordinator);
         }
 
         /// <summary>
@@ -1743,6 +1970,16 @@ namespace Echo.FreePrototype
             RegisterHeroProp(coordinator, "phone", bedroomPhone);
             RegisterHeroProp(coordinator, "mug", bedroomMug);
             RegisterHeroProp(coordinator, "suitcase", bedroomSuitcase);
+
+            // Without this the interaction plays behind the player's own camera: the
+            // prop is brought up to Noor's eyes, and Noor's eyes face away from a
+            // follow camera parked behind her shoulder. The framing camera is what
+            // makes a picked-up object something the player can actually look at.
+            if (mainCamera != null)
+            {
+                bedroomFramingCamera = mainCamera.gameObject.AddComponent<EchoInteractionCamera>();
+                bedroomFramingCamera.Configure(mainCamera, coordinator, thirdPersonCamera);
+            }
             return coordinator;
         }
 
@@ -1839,6 +2076,8 @@ namespace Echo.FreePrototype
                 new Vector3(-0.4f, 0.02f, -3.25f),
                 new Bounds(new Vector3(0f, 0f, 0f), new Vector3(10.8f, 2f, 8.2f)),
                 out cafePlayer);
+            EchoInteractionActionDirector actions = CreateCafeActionDirector();
+            cafeCoordinator = CreateCafeInteractionCoordinator();
             cafeVignette = gameObject.AddComponent<EchoPlayableVignette>();
             cafeVignette.Configure(
                 this,
@@ -1865,7 +2104,34 @@ namespace Echo.FreePrototype
                 cafePlayer,
                 cafeController,
                 cafeInteractions,
-                CreateCafeActionDirector());
+                actions,
+                cafeCoordinator);
+        }
+
+        private EchoInteractionCoordinator CreateCafeInteractionCoordinator()
+        {
+            EchoMixamoCharacter playback = cafePlayer.GetComponent<EchoMixamoCharacter>();
+            Animator animator = cafePlayer.GetComponentInChildren<Animator>();
+            if (playback == null || animator == null || !animator.isHuman)
+            {
+                return null;
+            }
+
+            EchoCharacterInteractionRig rig =
+                cafePlayer.gameObject.AddComponent<EchoCharacterInteractionRig>();
+            if (!rig.Build(animator, playback, EchoCharacterInteractionRig.DefaultCalibration("Noor")))
+            {
+                Destroy(rig);
+                return null;
+            }
+
+            EchoInteractionCoordinator coordinator =
+                cafeRoot.gameObject.AddComponent<EchoInteractionCoordinator>();
+            coordinator.Configure(rig, cafePlayer, cafeController, null);
+
+            RegisterHeroProp(coordinator, "sketchbook", cafeSketchbook);
+            RegisterHeroProp(coordinator, "tip_jar", cafeTipJar);
+            return coordinator;
         }
 
         private EchoInteractionActionDirector CreateCafeActionDirector()
@@ -2148,6 +2414,23 @@ namespace Echo.FreePrototype
             choicePulse = 0f;
             orbitCamera.enabled = false;
             thirdPersonCamera.enabled = true;
+            // Leaving the bedroom mid-interaction would otherwise leave the framing
+            // camera easing out while the follow camera is already writing the same
+            // transform; only one of them may own the camera at a time.
+            if (bedroomFramingCamera != null)
+            {
+                EchoInteractionCoordinator activeCoordinator = scene switch
+                {
+                    PrototypeScene.Bedroom => bedroomCoordinator,
+                    PrototypeScene.CafeShop => cafeCoordinator,
+                    _ => null
+                };
+                bedroomFramingCamera.enabled = activeCoordinator != null;
+                if (activeCoordinator != null)
+                {
+                    bedroomFramingCamera.Configure(mainCamera, activeCoordinator, thirdPersonCamera);
+                }
+            }
             bedroomVignette.SetVignetteActive(false);
             streetVignette.SetVignetteActive(false);
             cafeVignette.SetVignetteActive(false);

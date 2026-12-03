@@ -98,11 +98,15 @@ namespace Echo.FreePrototype.Tests
                 EchoInteractionArchetype.TabletopOneHand,
                 new Vector3(0.09f, 0.1f, 0.09f),
                 "a 9 cm wide, 10 cm tall mug");
+            // Measured from the shipped vintage_suitcase after the real-world scale pass
+            // normalizes it, not from a generic overnight bag. The profile and the scene
+            // asset previously described two different objects two and a half times
+            // apart in size, which put the authored grip a long way from the handle.
             AssertBenchmarkProfile(
                 "suitcase",
                 EchoInteractionArchetype.LowHandle,
-                new Vector3(0.55f, 0.35f, 0.22f),
-                "a 55 x 35 x 22 cm suitcase");
+                new Vector3(1.35f, 0.47f, 0.38f),
+                "the 135 x 47 x 38 cm vintage case the bedroom actually ships");
             AssertBenchmarkProfile(
                 "sketchbook",
                 EchoInteractionArchetype.TwoHandRead,
@@ -635,7 +639,7 @@ namespace Echo.FreePrototype.Tests
             EchoHeroProp photograph = CreateProp(
                 "photograph",
                 null,
-                characterRoot.position + new Vector3(0f, 0.78f, 0.9f),
+                characterRoot.position + new Vector3(0f, 1.05f, 0.55f),
                 Quaternion.Euler(0f, 180f, 0f));
             EchoInteractionStation station = CreateStation(photograph);
             photograph.transform.GetPositionAndRotation(
@@ -926,6 +930,163 @@ namespace Echo.FreePrototype.Tests
         }
 
         /// <summary>
+        /// Proves the generated arm IK actually moves the hand.
+        ///
+        /// <para>
+        /// Everything downstream — the grip budget, the contact hand-off, the whole
+        /// premise that the hand travels to a stationary prop — rests on this one
+        /// behaviour, and nothing was checking it. A rig whose arm constraints are built
+        /// but never applied looks completely normal: the character animates, the state
+        /// machine walks its phases, the prop is taken on schedule. The only symptom is
+        /// that the grip error is enormous, and without a test naming the cause that
+        /// reads as a bad profile rather than an arm that never moved.
+        /// </para>
+        /// </summary>
+        /// <returns>The test coroutine.</returns>
+        [UnityTest]
+        public IEnumerator ArmIkMovesThePalmOntoAWorldTargetWithinTheGripBudget()
+        {
+            yield return null;
+
+            if (!TryBuildRiggedCharacter(
+                    out EchoCharacterInteractionRig rig,
+                    out Transform characterRoot))
+            {
+                Assert.Ignore(
+                    "No rigged humanoid is available: Assets/Resources/Characters/*/Walking.fbx " +
+                    "is a gitignored Mixamo download.");
+                yield break;
+            }
+
+            yield return null;
+            yield return null;
+
+            Transform palm = rig.PalmSocket(EchoHand.Right);
+            Assert.That(palm, Is.Not.Null, "A built rig must expose a right palm socket.");
+
+            // Comfortably inside the authored reach, in front of and slightly right of
+            // the chest: the pose a person adopts holding something up to read it.
+            Vector3 shoulder = rig.ShoulderPosition(EchoHand.Right);
+            Vector3 target = shoulder +
+                characterRoot.forward * 0.32f +
+                characterRoot.right * 0.05f +
+                Vector3.down * 0.18f;
+            Assert.That(
+                Vector3.Distance(shoulder, target),
+                Is.LessThan(rig.Calibration.reachMeters),
+                "The test target must be inside the arm's reach or it proves nothing.");
+
+            float startError = Vector3.Distance(palm.position, target);
+            rig.SetHandWeight(EchoHand.Right, 1f);
+            for (int frame = 0; frame < 60; frame++)
+            {
+                rig.SetPalmTarget(EchoHand.Right, target, characterRoot.rotation);
+                yield return null;
+            }
+
+            float endError = Vector3.Distance(palm.position, target);
+            Assert.That(
+                endError,
+                Is.LessThan(startError),
+                $"The arm IK did not move the palm at all: it started {startError:0.000}m " +
+                $"from the target and ended {endError:0.000}m from it. The arm constraints " +
+                "are built but are not reaching the animation stream.");
+            Assert.That(
+                endError,
+                Is.LessThan(0.02f),
+                $"The palm stopped {endError:0.000}m from a target well inside the arm's " +
+                $"{rig.Calibration.reachMeters:0.00}m reach; every grip budget downstream " +
+                "of this is unmeetable.");
+
+            // At zero weight the arm belongs to the clip again, so a target that moves
+            // must be ignored rather than followed.
+            rig.SetHandWeight(EchoHand.Right, 0f);
+            Vector3 movedTarget = target + characterRoot.right * 0.3f;
+            for (int frame = 0; frame < 30; frame++)
+            {
+                rig.SetPalmTarget(EchoHand.Right, movedTarget, characterRoot.rotation);
+                yield return null;
+            }
+            Assert.That(
+                Vector3.Distance(palm.position, movedTarget),
+                Is.GreaterThan(0.2f),
+                "Dropping the arm weight to zero must hand the arm back to the clip; the " +
+                "palm kept chasing a target it no longer owns.");
+        }
+
+        /// <summary>
+        /// Proves the stoop folds the body toward what it is reaching for.
+        ///
+        /// <para>
+        /// A stoop that bends the wrong way is the worst kind of wrong: the fold is
+        /// applied, the numbers all report a stooping character, and the shoulder moves
+        /// further from the grip than standing upright would have left it. Every symptom
+        /// then shows up somewhere else — as an arm that cannot reach, or a prop refused
+        /// for being out of range — with nothing pointing back at the posture.
+        /// </para>
+        /// </summary>
+        /// <returns>The test coroutine.</returns>
+        [UnityTest]
+        public IEnumerator StoopingMovesTheShoulderForwardAndDownTowardALowGrip()
+        {
+            yield return null;
+
+            if (!TryBuildRiggedCharacter(
+                    out EchoCharacterInteractionRig rig,
+                    out Transform characterRoot))
+            {
+                Assert.Ignore("No rigged humanoid is available on a clean checkout.");
+                yield break;
+            }
+
+            yield return null;
+            yield return null;
+
+            Vector3 uprightShoulder = rig.ShoulderPosition(EchoHand.Right);
+            Vector3 uprightLocal = characterRoot.InverseTransformPoint(uprightShoulder);
+
+            // Waited in seconds, not frames: the stoop is rate limited per second, and a
+            // batch-mode frame is a fraction of a millisecond, so ninety of them are not
+            // enough elapsed time for anything rate limited to move at all.
+            rig.SetStoop(0.25f, 50f);
+            yield return new WaitForSeconds(1f);
+
+            Assert.That(
+                rig.StoopHingeDegrees,
+                Is.GreaterThan(45f),
+                "The requested fold must have eased all the way in within 90 frames.");
+            Vector3 stoopedLocal =
+                characterRoot.InverseTransformPoint(rig.ShoulderPosition(EchoHand.Right));
+
+            Assert.That(
+                stoopedLocal.z,
+                Is.GreaterThan(uprightLocal.z + 0.05f),
+                $"Stooping must carry the shoulder forward, toward what the hand is " +
+                $"reaching for. It moved from z={uprightLocal.z:0.000} to " +
+                $"z={stoopedLocal.z:0.000}; a shoulder that goes backwards means the " +
+                "torso is folding away from the grip.");
+            Assert.That(
+                stoopedLocal.y,
+                Is.LessThan(uprightLocal.y - 0.05f),
+                $"Stooping must lower the shoulder. It moved from y={uprightLocal.y:0.000} " +
+                $"to y={stoopedLocal.y:0.000}.");
+
+            rig.SetStoop(0f, 0f);
+            yield return new WaitForSeconds(1f);
+            // The rig's own channels are what it controls and what must come back to
+            // zero. The remaining centimetres belong to the character's legacy visual
+            // grounding, which in this fixture has no floor to settle against.
+            Assert.That(rig.StoopHingeDegrees, Is.EqualTo(0f).Within(0.01f));
+            Assert.That(rig.StoopDropMeters, Is.EqualTo(0f).Within(0.001f));
+            Assert.That(
+                characterRoot.InverseTransformPoint(rig.ShoulderPosition(EchoHand.Right)).z,
+                Is.EqualTo(uprightLocal.z).Within(0.03f),
+                $"Releasing the stoop must return the character to standing; the rig " +
+                $"reports {rig.StoopHingeDegrees:0.0}deg of hinge and " +
+                $"{rig.StoopDropMeters:0.000}m of drop still applied.");
+        }
+
+        /// <summary>
         /// Instantiates one of the optional Mixamo humanoids and builds a live
         /// interaction rig on it.
         /// </summary>
@@ -960,6 +1121,11 @@ namespace Echo.FreePrototype.Tests
                 GameObject visual = Object.Instantiate(modelPrefab, characterObject.transform);
                 visual.transform.SetLocalPositionAndRotation(Vector3.zero, Quaternion.identity);
                 visual.transform.localScale = Vector3.one;
+                // The same normalization the bootstrap applies. Without it the raw Mixamo
+                // import is metres taller than the 1.78m body the calibration describes,
+                // so every distance measured here — reach above all — is measured against
+                // a character that does not exist in the game.
+                EchoRealWorldScale.NormalizeCharacter(visual, characterObject.transform);
 
                 Animator animator = visual.GetComponentInChildren<Animator>();
                 EchoMixamoCharacter playback =

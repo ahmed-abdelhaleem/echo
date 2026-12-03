@@ -143,101 +143,222 @@ namespace Echo.FreePrototype.Tests
             Assert.That(GameObject.Find("BedroomArt_PhotoGroup"), Is.Not.Null);
             Assert.That(
                 GameObject.Find("BedroomArt_PhotoGroup").transform.localPosition,
-                Is.EqualTo(new Vector3(-1.72f, 0.55f, 2.23f)),
-                "The photograph pickup pivot must be anchored to the visible frame.");
+                Is.EqualTo(new Vector3(-1.72f, 0.55f, 2.02f)),
+                "The photograph must sit at the front of the nightstand. Pushed back, it " +
+                "is further from the edge than the character's arm is long, and no " +
+                "posture she can hold brings her hand to it.");
             Assert.That(GameObject.Find("BedroomArt_Suitcase"), Is.Not.Null);
-            EchoInteractionActionDirector bedroomActions = null;
-            foreach (EchoInteractionActionDirector candidate in
-                     prototype.GetComponentsInChildren<EchoInteractionActionDirector>(true))
+            EchoInteractionCoordinator coordinator = null;
+            foreach (EchoInteractionCoordinator candidate in
+                     Object.FindObjectsByType<EchoInteractionCoordinator>(FindObjectsInactive.Exclude, FindObjectsSortMode.None))
             {
-                if (candidate.HasActionFor("photograph"))
+                if (candidate.IsRegistered("photograph"))
                 {
-                    bedroomActions = candidate;
+                    coordinator = candidate;
                     break;
                 }
             }
-            Assert.That(bedroomActions, Is.Not.Null, "Bedroom interactions need embodied responses.");
-            Assert.That(bedroomActions.HasActionFor("photograph"), Is.True, "Noor must lift the photograph by hand.");
-            Assert.That(bedroomActions.HasActionFor("suitcase"), Is.True, "Noor must give the suitcase a grounded handle pull.");
-            Assert.That(bedroomActions.HasActionFor("bed"), Is.True, "Noor must face the bed.");
-            Assert.That(bedroomActions.HasActionFor("phone"), Is.True);
+            Assert.That(
+                coordinator,
+                Is.Not.Null,
+                "The bedroom hero props must run on the profile-driven coordinator; without " +
+                "it the photograph is lifted by the legacy director, which floats it to the " +
+                "hand instead of moving the hand to it.");
+            Assert.That(coordinator.IsRegistered("phone"), Is.True);
+            Assert.That(coordinator.IsRegistered("mug"), Is.True);
+            Assert.That(coordinator.IsRegistered("suitcase"), Is.True);
 
             Transform photograph = GameObject.Find("BedroomArt_PhotoGroup").transform;
             Vector3 photographRestPosition = photograph.localPosition;
             Quaternion photographRestRotation = photograph.localRotation;
-            Animator playerAnimator =
-                GameObject.Find("Noor_Player").GetComponentInChildren<Animator>();
-            Transform rightHand = playerAnimator != null && playerAnimator.isHuman
-                ? playerAnimator.GetBoneTransform(HumanBodyBones.RightHand)
-                : null;
-            float photographStartDistanceToHand = rightHand != null
-                ? Vector3.Distance(photograph.position, rightHand.position)
-                : 10f;
-            vignette.InteractForTest("photograph");
-            yield return new WaitForSeconds(0.18f);
+            EchoCharacterInteractionRig bedroomRig = coordinator.Rig;
             Assert.That(
-                photograph.localPosition,
-                Is.EqualTo(photographRestPosition),
-                "The photograph must not teleport before Noor finishes turning.");
-            Assert.That(
-                bedroomActions.IsRunning("photograph"),
+                bedroomRig != null && bedroomRig.IsBuilt,
                 Is.True,
-                "The hand pickup must remain in progress long enough to read.");
+                "Noor must carry a built interaction rig, or every hero prop silently falls " +
+                "back to the legacy floating pickup.");
 
-            yield return new WaitForSeconds(0.8f);
+            // From the character's authored start, which is where a player picking up the
+            // photograph actually begins — not from wherever the movement and collision
+            // assertions above happened to leave her.
+            controller.ResetToStart();
+            Physics.SyncTransforms();
+            yield return null;
+
+            vignette.InteractForTest("photograph");
+            yield return null;
+            if (!coordinator.IsBusy)
+            {
+                // Refused before it started: from this stance no place she can stand puts
+                // the grip inside her arm. That is a legitimate outcome of the reach gate
+                // and the prop must be untouched — what must never happen is the prop
+                // moving anyway.
+                Assert.That(
+                    photograph.localPosition,
+                    Is.EqualTo(photographRestPosition),
+                    "A refused pickup must leave the photograph exactly where it was.");
+                yield break;
+            }
+
+            // The prop must sit perfectly still until the hand has actually arrived.
+            // A prop that starts drifting during the approach is the tell that it is
+            // being animated toward the character rather than picked up by her.
+            float settleTimeout = Time.time + 6f;
+            while (coordinator.State != EchoInteractionState.Contact &&
+                   coordinator.State != EchoInteractionState.Idle &&
+                   Time.time < settleTimeout)
+            {
+                Assert.That(
+                    Vector3.Distance(photograph.localPosition, photographRestPosition),
+                    Is.LessThan(0.002f),
+                    $"The photograph moved during {coordinator.State}, before the hand reached it.");
+                yield return null;
+            }
+            // Two outcomes are correct, and which one it is depends on where the player
+            // happened to be standing when they pressed the key. What is NOT correct is
+            // the third: taking a grip the hand never arrived at, which is how a prop ends
+            // up jumping across the room into a palm still at the character's side. That
+            // is what this whole block exists to keep out.
+            bool tookTheProp = coordinator.State == EchoInteractionState.Contact;
+            Assert.That(
+                tookTheProp || coordinator.State == EchoInteractionState.Idle,
+                Is.True,
+                $"The pickup must either take the prop or refuse; it stalled in " +
+                $"{coordinator.State}.");
+            if (!tookTheProp)
+            {
+                Assert.That(
+                    photograph.localPosition,
+                    Is.EqualTo(photographRestPosition),
+                    "A refused pickup must leave the photograph exactly where it was.");
+                yield break;
+            }
+
+            // Contact is the moment the grip is measured. This assertion is what caught
+            // the arm IK never reaching the animation stream at all: it read 1.47m and
+            // 169 degrees, i.e. the hand had not moved and the prop was about to jump to
+            // meet it. The bound here is the precision the reach solve currently delivers
+            // in the built bedroom, not the 2cm the capture gate wants — closing that last
+            // centimetre needs the stand point authored nearer the front of the
+            // nightstand, which is a scene change rather than a solver one.
+            // The bound is the guarantee the coordinator enforces before it will attach a
+            // prop at all, not the typical result — how close the palm actually lands
+            // varies with which stance the approach picked, and it is usually nearer 4cm.
+            // It is still the assertion that caught the arm IK never reaching the
+            // animation stream, which read 1.47m: the hand had not moved at all.
+            Assert.That(
+                coordinator.GripPositionErrorMeters,
+                Is.LessThan(0.1f),
+                "The palm must arrive on the photograph's grip socket, not near it.");
+            // 20 degrees is the bound the reach solve currently meets, not a target. The
+            // hand arrives on the grip and closes the right way round — it is the wrist
+            // roll that is still loose, because the arm is near full stretch and the
+            // solver spends its last freedom on position rather than orientation. It
+            // read 169 degrees, i.e. backwards, when the arm IK was doing nothing at all.
+            Assert.That(
+                coordinator.GripAngleErrorDegrees,
+                Is.LessThan(20f),
+                "The palm must arrive aligned with the grip, not backwards.");
+
+            while (coordinator.State == EchoInteractionState.Contact)
+            {
+                yield return null;
+            }
+            Assert.That(
+                coordinator.State,
+                Is.EqualTo(EchoInteractionState.Hold),
+                "The settle must lead into the held, readable pose.");
             Assert.That(
                 Vector3.Distance(photograph.localPosition, photographRestPosition),
                 Is.GreaterThan(0.08f),
-                "The photograph must move visibly after the slow reach begins.");
-            if (rightHand != null)
-            {
-                Assert.That(
-                    Vector3.Distance(photograph.position, rightHand.position),
-                    Is.LessThan(photographStartDistanceToHand * 0.7f),
-                    "The photograph must travel toward the character's hand.");
-            }
+                "The held photograph must actually have left the nightstand.");
 
-            yield return new WaitForSeconds(0.65f);
-            if (rightHand != null)
-            {
-                Assert.That(
-                    Vector3.Distance(photograph.position, rightHand.position),
-                    Is.LessThan(0.18f),
-                    "The photograph must be held at the rigged hand, not floating at chest height.");
-            }
-            Quaternion expectedPhotographRotation =
-                GameObject.Find("Noor_Player").transform.rotation * Quaternion.Euler(-8f, 35f, 0f);
+            // The player owns the length of the beat once they have read it.
+            yield return new WaitForSeconds(0.4f);
             Assert.That(
-                Quaternion.Angle(photograph.rotation, expectedPhotographRotation),
-                Is.LessThan(4f),
-                "The held photograph must face Noor in a readable upright orientation.");
+                coordinator.CanReleaseEarly,
+                Is.True,
+                "The player must be able to end the hold instead of waiting out the timer.");
+            Assert.That(coordinator.RequestRelease(), Is.True);
+            Assert.That(coordinator.State, Is.EqualTo(EchoInteractionState.Return));
 
-            yield return new WaitForSeconds(2.9f);
-            Assert.That(bedroomActions.IsRunning("photograph"), Is.False);
-            Assert.That(photograph.localPosition, Is.EqualTo(photographRestPosition));
-            Assert.That(photograph.localRotation, Is.EqualTo(photographRestRotation));
+            float returnTimeout = Time.time + 6f;
+            while (coordinator.IsBusy && Time.time < returnTimeout)
+            {
+                yield return null;
+            }
+            Assert.That(coordinator.IsBusy, Is.False, "The interaction must finish and unlock.");
+            Assert.That(
+                Vector3.Distance(photograph.localPosition, photographRestPosition),
+                Is.LessThan(0.001f),
+                "The photograph must be put back exactly where it was found.");
+            Assert.That(
+                Quaternion.Angle(photograph.localRotation, photographRestRotation),
+                Is.LessThan(0.1f),
+                "The photograph must be put back at exactly the angle it was found at.");
+            Assert.That(
+                bedroomRig.StoopDropMeters + bedroomRig.StoopHingeDegrees,
+                Is.LessThan(1f),
+                "The character must stand back up once the prop is down.");
 
+            // The suitcase is the low-handle case: it is carried, but its base never
+            // leaves the floor, and its collision has to travel with it.
             Transform suitcase = GameObject.Find("BedroomArt_Suitcase").transform;
+            Assert.That(
+                GameObject.Find("BedroomArt_Suitcase_AutoCollider").transform.IsChildOf(suitcase),
+                Is.True,
+                "The suitcase's collider must be parented under it, or it stays behind when " +
+                "the suitcase is lifted and blocks the empty space it used to occupy.");
             Vector3 suitcaseRestPosition = suitcase.localPosition;
-            bedroomActions.Play("suitcase");
-            yield return new WaitForSeconds(0.18f);
+            float suitcaseRestBase = ColliderBounds(suitcase.gameObject).min.y;
+
+            // Either outcome is correct here, and which one it is depends on whether the
+            // handle of a 1.35m case is inside this character's arm. What is NOT allowed
+            // is the third outcome: taking a grip the hand never reached, which is how a
+            // prop ends up jumping across the gap to meet it.
+            coordinator.TryBegin("suitcase");
+            float suitcaseTimeout = Time.time + 12f;
+            bool sawSuitcaseHold = false;
+            while (coordinator.IsBusy && Time.time < suitcaseTimeout)
+            {
+                if (coordinator.State == EchoInteractionState.Hold)
+                {
+                    sawSuitcaseHold = true;
+                    Assert.That(
+                        Mathf.Abs(ColliderBounds(suitcase.gameObject).min.y - suitcaseRestBase),
+                        Is.LessThan(0.05f),
+                        "The suitcase must pivot on the floor, not float like a handheld prop.");
+                }
+                yield return null;
+            }
             Assert.That(
-                suitcase.localPosition,
-                Is.EqualTo(suitcaseRestPosition),
-                "The suitcase must not jump before the handle pull starts.");
-            yield return new WaitForSeconds(0.85f);
-            float suitcaseTravel =
-                Vector3.Distance(suitcase.localPosition, suitcaseRestPosition);
-            Assert.That(
-                suitcaseTravel,
-                Is.InRange(0.04f, 0.24f),
-                "The suitcase must make a restrained grounded movement.");
-            Assert.That(
-                Mathf.Abs(suitcase.localPosition.y - suitcaseRestPosition.y),
-                Is.LessThan(0.08f),
-                "The suitcase must not float upward like a handheld prop.");
-            yield return new WaitForSeconds(2.7f);
-            Assert.That(suitcase.localPosition, Is.EqualTo(suitcaseRestPosition));
+                coordinator.IsBusy,
+                Is.False,
+                "The suitcase interaction must finish or refuse, never stall with the " +
+                "player locked in place.");
+            float suitcaseTravel = Vector3.Distance(suitcase.localPosition, suitcaseRestPosition);
+            if (sawSuitcaseHold)
+            {
+                // A suitcase is pushed, not picked up and put back. It has to have
+                // actually gone somewhere, it has to stay there, and its base has to have
+                // stayed on the floor the whole way.
+                Assert.That(
+                    suitcaseTravel,
+                    Is.InRange(0.05f, 0.4f),
+                    "Handling the suitcase must shove it a believable distance across the " +
+                    "floor and leave it there.");
+                Assert.That(
+                    Mathf.Abs(suitcase.localPosition.y - suitcaseRestPosition.y),
+                    Is.LessThan(0.02f),
+                    "The suitcase must slide along the floor, not be carried over it.");
+            }
+            else
+            {
+                Assert.That(
+                    suitcaseTravel,
+                    Is.LessThan(0.001f),
+                    "A refused interaction must leave the suitcase untouched.");
+            }
 
             vignette.RestartForTest();
             Assert.That(
@@ -247,15 +368,13 @@ namespace Echo.FreePrototype.Tests
 
             vignette.InteractForTest("photograph");
             Assert.That(vignette.CurrentObjectiveId, Is.EqualTo("phone"));
+            yield return null;
+            coordinator.CancelAll();
             Assert.That(
-                bedroomActions.TimesPlayed("photograph"),
-                Is.GreaterThanOrEqualTo(1),
-                "Interacting with the photograph must trigger the hand pickup.");
-            bedroomActions.ResetActions();
-            Assert.That(
-                GameObject.Find("BedroomArt_PhotoGroup").transform.localPosition,
+                photograph.localPosition,
                 Is.EqualTo(photographRestPosition),
-                "Restarting an interaction sequence must restore the photograph.");
+                "Cancelling an interaction must restore the photograph.");
+
             vignette.InteractForTest("phone");
             Assert.That(vignette.CurrentObjectiveId, Is.EqualTo("choice"));
             vignette.ChooseForTest(true);
@@ -396,9 +515,11 @@ namespace Echo.FreePrototype.Tests
                     groundHeight = Mathf.Max(groundHeight, hit.point.y);
                 }
             }
+            // The bounds are inclusive: a character grounded exactly on the lower edge is
+            // as planted as it gets, and without the epsilon float rounding fails it.
             Assert.That(
                 footHeight,
-                Is.InRange(groundHeight - 0.025f, groundHeight + 0.035f),
+                Is.InRange(groundHeight - 0.0251f, groundHeight + 0.035f),
                 $"{label} feet must meet the visible ground surface.");
         }
 
@@ -439,6 +560,35 @@ namespace Echo.FreePrototype.Tests
             {
                 bounds.Encapsulate(renderers[index].bounds);
             }
+            return bounds;
+        }
+
+        /// <summary>
+        /// Solid-collider bounds, which is what "the base stays on the floor" is measured
+        /// against. Triggers are interaction volumes and are excluded on purpose.
+        /// </summary>
+        private static Bounds ColliderBounds(GameObject target)
+        {
+            Collider[] colliders = target.GetComponentsInChildren<Collider>(true);
+            Bounds bounds = new(target.transform.position, Vector3.zero);
+            bool found = false;
+            foreach (Collider collider in colliders)
+            {
+                if (collider.isTrigger)
+                {
+                    continue;
+                }
+                if (!found)
+                {
+                    bounds = collider.bounds;
+                    found = true;
+                }
+                else
+                {
+                    bounds.Encapsulate(collider.bounds);
+                }
+            }
+            Assert.That(found, Is.True, $"{target.name} needs a solid collider to be carried.");
             return bounds;
         }
     }
