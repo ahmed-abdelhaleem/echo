@@ -234,7 +234,7 @@ and gameplay plan in `14_Graphics_Gameplay_Production_Plan`.
 ### Deliverables
 
 - Scene-composition content model (`VignetteScene`/extended backdrop schema) + `make validate-scenes`; **all** vignettes of a shipped Season authored as scenes, not single objects.
-- Unity 6 Personal client in `apps/unity-client`: bounded third-person movement,
+- Three.js client in `apps/web-client` (replaced Unity on 2026-12-23, see `06_Tech_Stack`): bounded third-person movement,
   collision-aware follow camera, contextual interactions, objectives,
   reduce-motion/still fallbacks, narrative choice and ending independent of
   scene art loading, and macOS/Windows/iOS/Android/WebGL targets.
@@ -243,7 +243,7 @@ and gameplay plan in `14_Graphics_Gameplay_Production_Plan`.
 
 ### Gates (founder/operational sign-off, not AI-mergeable)
 
-- Direction is approved. Human review remains required for the new top-level Unity client/dependencies (`#1`) and for the **scene-level QA/safety/brand + youth-safe** gate (`#7`/`#12`). Paid generation is not part of Phase G.
+- Direction is approved. Human review remains required for the new top-level web client and its dependencies (`#1`) and for the **scene-level QA/safety/brand + youth-safe** gate (`#7`/`#12`). Paid generation is not part of Phase G.
 
 ---
 

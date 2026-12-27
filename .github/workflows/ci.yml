@@ -92,6 +92,8 @@ jobs:
         run: pnpm -r --if-present test
       - name: Build share-web
         run: pnpm --filter @echo/share-web run build
+      - name: Build web-client
+        run: pnpm --filter @echo/web-client run build
       - name: Validate content
         run: pnpm --filter @echo/content-validator run validate
 

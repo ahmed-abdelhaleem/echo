@@ -1,5 +1,13 @@
 # 14 — Graphics & Gameplay Production Plan
 
+> **2026-12-23:** the game moved to `apps/web-client` (Three.js). The quality bar and player contract
+> here still apply. Unity file names and commands describe the previous client.
+>
+> **2026-12-24:** the web client can load one open place after another in the same page and free the one it
+> leaves (`tools/memory-check.mjs` proves it). The shared systems for new places (water, reef, sand, snow, ice,
+> swimming, skating, crowd, plants, clothing) and their measured frame costs are in
+> `apps/web-client/docs/journeys/api.md`; budgets are in `architecture.md` section 6 beside it.
+
 > Authoritative production plan for turning Echo's Unity proofs into a
 > high-quality game. The first vertical slice is **What Remains** (Bedroom).
 

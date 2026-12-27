@@ -1,0 +1,144 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover">
+  <meta name="theme-color" content="#0b0d11">
+  <meta name="color-scheme" content="dark">
+  <title>Echo</title>
+  <link rel="icon" href="data:,">
+  <link rel="stylesheet" href="/src/ui/style.css">
+</head>
+<body>
+  <main id="game" aria-label="Echo"></main>
+  <div id="marks" aria-hidden="true"></div>
+  <div id="stick" aria-hidden="true"><b></b></div>
+  <div id="speech" role="log" aria-live="polite" aria-label="What people say"></div>
+  <div id="hud">
+    <div id="top">
+      <p id="objective" role="status"></p>
+      <p id="hint" role="status"></p>
+      <p id="notice" role="status"></p>
+    </div>
+    <div id="corner">
+      <button id="journal-open" aria-label="Journal and map"><span aria-hidden="true"></span></button>
+      <button id="menu" aria-label="Pause"><span aria-hidden="true"></span></button>
+    </div>
+    <div id="thought" role="log" aria-live="polite" aria-atomic="true"><strong id="thought-title"></strong><p id="thought-text"></p></div>
+    <section id="replies" aria-label="What you can say" aria-live="polite">
+      <p id="replies-who" hidden style="font: 600 var(--small)/1.3 var(--sans); letter-spacing: .06em; color: var(--dim); margin: 0 0 -2px"></p>
+      <strong id="replies-title"></strong>
+      <p id="replies-text"></p>
+      <div id="replies-list"></div>
+      <p id="replies-quiet">Or say nothing and walk on. That is an answer too.</p>
+    </section>
+    <section id="talk" aria-label="Story">
+      <p id="street" aria-live="polite"></p>
+      <div id="caption" role="log" aria-live="polite" aria-atomic="true"><strong id="caption-title"></strong><p id="caption-text"></p></div>
+      <div id="actions" aria-label="What you can do"></div>
+      <button id="horn" aria-label="Horn">Horn</button>
+    </section>
+  </div>
+  <div id="fade" class="on"></div>
+  <section id="loading" class="screen" aria-live="polite" inert>
+    <p class="eyebrow">Echo</p>
+    <h2 id="loading-title"></h2>
+    <p id="loading-setting"></p>
+    <div class="track" role="progressbar" aria-label="Loading"><i id="loading-bar"></i></div>
+  </section>
+  <section id="title" class="screen" aria-labelledby="title-name" inert>
+    <div class="brand">
+      <p class="eyebrow">The last week of December</p>
+      <h1 id="title-name">Echo</h1>
+      <p class="lede">Four people, one day each, and whatever you make of it. Nothing is in a hurry.</p>
+    </div>
+    <nav aria-label="Journeys"><ul id="journeys"></ul></nav>
+    <div class="keys" aria-label="Controls">
+      <dl class="desk">
+        <div><dt>On foot</dt><dd><kbd>W</kbd><kbd>A</kbd><kbd>S</kbd><kbd>D</kbd> walk, <kbd>Shift</kbd> hurry, <kbd>Mouse</kbd> look</dd></div>
+        <div><dt>Doing</dt><dd><kbd>E</kbd> do what is shown, <kbd>F</kbd> keep hold</dd></div>
+        <div><dt>Talking</dt><dd><kbd>1</kbd><kbd>2</kbd><kbd>3</kbd> answer, or walk on</dd></div>
+        <div><dt>Driving</dt><dd><kbd>W</kbd><kbd>S</kbd> drive and brake, <kbd>A</kbd><kbd>D</kbd> steer, <kbd>F</kbd> horn, <kbd>E</kbd> get out when stopped</dd></div>
+        <div><dt>Journal</dt><dd><kbd>J</kbd> journal and map, <kbd>Esc</kbd> pause, <kbd>F8</kbd> mark this moment for review</dd></div>
+      </dl>
+      <p class="hand">Left thumb walks and drives. Right thumb looks. Tap the buttons to act and answer; the book opens the journal and the map.</p>
+    </div>
+  </section>
+  <section id="pause" class="screen" role="dialog" aria-labelledby="pause-title" inert>
+    <div class="columns">
+      <div>
+        <h2 id="pause-title">Paused</h2>
+        <nav aria-label="Pause menu"><button id="resume" data-first>Resume</button><button id="restart">Start this part again</button><button id="quit">Back to title</button></nav>
+      </div>
+      <form aria-label="Settings" onsubmit="return false">
+        <label>Volume <input type="range" min="0" max="1" step="0.05" data-setting="volume"></label>
+        <label>Look speed <input type="range" min="0.3" max="2.2" step="0.1" data-setting="sensitivity"></label>
+        <label>Picture <select data-setting="quality"><option value="low">Fast</option><option value="medium">Balanced</option><option value="high">Best</option></select></label>
+        <label><input type="checkbox" data-setting="invertY"> Invert vertical look</label>
+        <label><input type="checkbox" data-setting="reduceMotion"> Reduce camera motion</label>
+        <label><input type="checkbox" data-setting="largeText"> Larger text</label>
+        <label class="log"><input type="checkbox" id="play-log"> Keep a play log for improving the game</label>
+        <p class="note">It stays on this computer. <kbd>F8</kbd> marks a moment worth a look.</p>
+      </form>
+    </div>
+    <div class="keys compact" aria-label="Controls">
+      <dl class="desk">
+        <div><dt>On foot</dt><dd><kbd>W</kbd><kbd>A</kbd><kbd>S</kbd><kbd>D</kbd> walk, <kbd>Shift</kbd> hurry, <kbd>E</kbd> do, <kbd>F</kbd> keep hold</dd></div>
+        <div><dt>Talking</dt><dd><kbd>1</kbd><kbd>2</kbd><kbd>3</kbd> answer, or walk on</dd></div>
+        <div><dt>Driving</dt><dd><kbd>W</kbd><kbd>S</kbd> drive, <kbd>A</kbd><kbd>D</kbd> steer, <kbd>F</kbd> horn, <kbd>E</kbd> get out</dd></div>
+        <div><dt>Evening</dt><dd><kbd>J</kbd> journal and map, <kbd>F8</kbd> mark this moment for review</dd></div>
+      </dl>
+    </div>
+  </section>
+  <section id="journal" class="screen" role="dialog" aria-labelledby="journal-title" inert>
+    <div class="book">
+      <div class="pages">
+        <header>
+          <div><p class="eyebrow">Journal</p><h2 id="journal-title"></h2></div>
+          <button id="journal-close" data-first>Back to the evening</button>
+        </header>
+        <section aria-labelledby="j-tonight" class="tonight">
+          <h3 id="j-tonight">Tonight</h3>
+          <p id="journal-objective"></p>
+          <div class="skip"><button id="journal-skip"></button><button id="journal-stay" hidden>Stay here</button><p id="journal-skip-note" aria-live="polite"></p></div>
+        </section>
+        <section aria-labelledby="j-around">
+          <h3 id="j-around">Around you</h3>
+          <p id="journal-around-note" class="aside">All of it is optional. Join in, walk past, or leave it.</p>
+          <ul id="journal-around"></ul>
+          <p id="journal-around-more" class="quiet" hidden></p>
+          <p id="journal-around-empty" class="quiet">Nothing noticed nearby yet. Things happen as you pass them.</p>
+        </section>
+        <section aria-labelledby="j-sofar">
+          <h3 id="j-sofar">So far</h3>
+          <ol id="journal-echoes"></ol>
+          <p id="journal-echoes-empty" class="quiet">Nothing yet. The evening is still young.</p>
+        </section>
+        <div id="journal-lists"></div>
+      </div>
+      <figure id="journal-map" hidden>
+        <canvas id="map" role="img"></canvas>
+        <figcaption><span id="map-where"></span> <span class="legend"><i class="you"></i>you <i class="goal"></i>the way on <i class="car"></i>car <i class="seen"></i>noticed <i class="done"></i>done</span></figcaption>
+      </figure>
+    </div>
+  </section>
+  <section id="ending" class="screen" aria-labelledby="ending-title" inert>
+    <div class="told">
+      <p class="eyebrow" id="ending-eyebrow">The end of the evening</p>
+      <h2 id="ending-title">What you left behind</h2>
+      <p class="lede" id="ending-lede">The evening, told back in the order it happened.</p>
+      <div id="ending-rows"></div>
+      <div id="ending-album" class="coda" hidden><h3>Pictures you took</h3><div id="ending-pictures"></div></div>
+      <div id="ending-passed" class="coda" hidden><h3>You walked past</h3><p id="ending-passed-text"></p></div>
+      <div id="ending-road" class="coda" hidden><h3>On the road</h3><p id="ending-road-text"></p></div>
+      <nav aria-label="After the ending"><button id="again" data-first>Play again</button><button id="home">Back to title</button></nav>
+    </div>
+  </section>
+  <section id="error" class="screen" role="alertdialog" aria-labelledby="error-title" aria-describedby="error-text" inert>
+    <h2 id="error-title"></h2>
+    <p id="error-text"></p>
+    <nav><button id="retry" data-first>Try again</button></nav>
+  </section>
+  <script type="module" src="/src/main.ts"></script>
+</body>
+</html>

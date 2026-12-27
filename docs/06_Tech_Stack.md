@@ -22,9 +22,18 @@ The **Replace path** field exists so that future-us, future-team, or an AI agent
 
 ## Client
 
-### Unity 6 Personal · Authoritative cross-platform game client
+### Three.js + TypeScript · Game client (chosen 2026-12-23, dependency review pending)
+- **Version:** three `0.187.0`, postprocessing `6.39.6`, n8ao `2.1.2`, Vite `8.4.5`, TypeScript `5.9.3`
+- **Role:** The playable three-place game in `apps/web-client`. The project owner chose it over continuing in Unity after a comparison of five engines.
+- **Why this:** The faults in the Unity build came from its approach (one walk clip, props moved by tweens, primitive scenery), so a rebuild was needed in any engine. The browser needs no install, can be played and measured automatically on this machine, and loads the motion-capture bodies directly.
+- **Alternatives considered:** Babylon.js 74, Three.js 71, Godot 69, Unity 57, Unreal 22 out of 100. The top three are within the margin of error. Three.js was picked for its direct FBX loading and built-in bounced-light probes.
+- **Lock-in risk:** Low. Assets are GLB and WebP, and story text is plain data.
+- **Unproven:** phone performance, and packaging as a mobile or desktop app.
+- **Replace path:** `apps/unity-client` is untouched and can be resumed.
+
+### Unity 6 Personal · Previous game client, kept as reference
 - **Version:** Unity `6000.5.4f1` or a compatible Unity 6 LTS editor
-- **Role:** Authoritative client for Echo's explorable 3D game on iOS, Android, Windows, macOS, and WebGL. Source lives in `apps/unity-client`.
+- **Role:** Was the authoritative client for Echo's explorable 3D game on iOS, Android, Windows, macOS, and WebGL. Source lives in `apps/unity-client`.
 - **Why this:** Mature 3D rendering, animation, lighting, profiling, accessibility hooks, automated play-mode tests, and one C# project for all game targets.
 - **Gameplay/rendering profile:** URP, Input System, CharacterController,
   componentized vignette director/interactables/objective UI, collision-aware
@@ -311,7 +320,8 @@ The **Replace path** field exists so that future-us, future-team, or an AI agent
 
 | Layer | Choice |
 |---|---|
-| Client | Unity 6 Personal (C#) + URP + Input System |
+| Client | Three.js + TypeScript + Vite (`apps/web-client`) |
+| Previous client | Unity 6 Personal (C#) + URP + Input System |
 | Legacy/fallback client | Flutter (Dart) + Drift + Rive + Riverpod + Ferry GraphQL |
 | API surface | GraphQL (gqlgen) + REST for public surfaces + WebSocket for live |
 | Backend services | Go (core) + Python (ML/content) |

@@ -233,7 +233,11 @@ Echo's vignettes are set in atmospheric, explorable 3D environments populated wi
 
 ### Production Foundation & Licensing Standard
 
-The authoritative game client is `apps/unity-client`, built with Unity 6 Personal,
+> **Since 2026-12-23 the playable game is `apps/web-client` (Three.js + TypeScript).** The Unity
+> description below is kept as a reference for the previous client. See `06_Tech_Stack` and
+> `apps/web-client/README.md`.
+
+The previous game client is `apps/unity-client`, built with Unity 6 Personal,
 C#, URP, and the Input System. Blender is the author-time mesh validation,
 optimization, and scene-assembly tool. Environment art starts from verified CC0
 libraries such as Kenney and Poly Haven; humanoid rigs and looping animation can

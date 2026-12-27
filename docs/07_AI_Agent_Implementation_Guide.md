@@ -20,7 +20,8 @@ The entire project is one git monorepo, with the following top-level structure:
 echo/
 ├── apps/
 │   ├── client/              # Flutter — iOS, Android, Windows, macOS
-│   ├── unity-client/        # Unity 6 Personal — authoritative explorable 3D game
+│   ├── web-client/          # Three.js + TypeScript — explorable 3D game (since 2026-12-23)
+│   ├── unity-client/        # Unity 6 Personal — previous 3D client, kept as reference
 │   ├── share-web/           # Public Portrait sharing pages (Next.js or SvelteKit)
 │   └── b2b-dashboard/       # Institutional web dashboard (V2; same web stack)
 ├── services/
@@ -330,6 +331,11 @@ Everything from M1 plus: full Season content, real parametric Portrait, real LLM
 > client. Blender, verified CC0 libraries, and optional Mixamo animation form the
 > author-time free asset pipeline. Flutter/Thermion remains a migration reference and
 > fallback only. Paid generation is retired from Phase G.
+>
+> **Engine changed 2026-12-23 (project owner's decision).** The playable game now lives in
+> `apps/web-client` (Three.js). Where the tasks below name Unity, their acceptance criteria
+> still describe the experience, but new work goes into the web client. The new
+> dependencies need human review (#1).
 >
 > ⚠️ Adding the Unity client/dependencies and changing the scene QA/brand gate require
 > human review under escalation rules #1 and #12. Scene-level youth-safe review remains

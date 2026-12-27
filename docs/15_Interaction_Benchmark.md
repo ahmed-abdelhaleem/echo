@@ -1,5 +1,8 @@
 # Echo — Hero Prop Interaction Benchmark
 
+> **2026-12-23:** the game moved to `apps/web-client` (Three.js). The quality bar and player contract
+> here still apply. Unity file names and commands describe the previous client.
+
 > The photograph defines what "right" means. Every other prop inherits the state
 > machine, the capture method, the metrics and this checklist — never the
 > photograph's numeric offsets.

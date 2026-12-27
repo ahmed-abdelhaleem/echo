@@ -222,6 +222,7 @@ Art direction is proven first via a **3-scene proof-of-concept** (1. Bedroom wit
 - Avatars or profile customization beyond the Portrait
 - Ad-supported tier
 - Crypto, NFTs, "owning your personality on-chain," and anything similar
+- *(Changed by the owner on 2026-12-23: one open town is now in scope, see the note at the top of `04_Game_Design`. The rest of the next line stands.)*
 - **Open-world structure, combat, platforming, punitive puzzles, timers, fail states, grind, or traversal for its own sake.** Movement and short objectives are allowed only inside tightly bounded vignettes where they carry story.
 
 These are out of scope to protect the brand soul described in `01_Product_Vision`.

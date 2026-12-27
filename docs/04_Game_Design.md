@@ -1,5 +1,16 @@
 # 04 — Game Design Document
 
+> **Owner decision, 2026-12-23: one open town.** The browser game (`apps/web-client`) now joins its scenes
+> with an open town, Harbor, explored freely on foot or by car, with optional stories. This replaces every
+> "no open world" line in documents 01, 03 and 04. What stays: no timers, scores, punishment, combat or ways
+> to lose; calm pacing; silence and walking past are valid answers; the player is never judged. New here:
+> choices are mostly made by doing, the game does not stop to ask, and any part of the evening can be skipped.
+>
+> **2026-12-24: journeys.** The browser game can now hold several days in several open places, each with its
+> own save and ending ("journeys"). Harbor is the first and is unchanged. Marsa Sadaf, Siwa and Stockholm are
+> placeholders until their places are built; their design is `apps/web-client/docs/journeys/design.md`. The
+> same rules hold in all of them, and none of their choices is scored.
+
 ## Design pillars
 
 Every gameplay decision must serve at least one of three pillars. If a feature serves none, it doesn't ship.

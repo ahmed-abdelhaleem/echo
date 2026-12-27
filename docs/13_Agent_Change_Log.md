@@ -29,15 +29,119 @@ This rule is also stated in `AGENTS.md` and `07_AI_Agent_Implementation_Guide`; 
 
 > A single reference to the next change. Replace it when you pick up the next thing.
 
-- Wire the six hero props in `EchoWorldBootstrap` onto `EchoInteractionCoordinator`
-  (replacing the `EchoInteractionActionDirector` tweens for those props), add the
-  `EchoInteractionLab` scene and the `Echo.Editor.EchoInteractionCapture` entry
-  point that `make unity-capture-interactions` already calls, and add play-mode
-  coverage for the acceptance gates in `15_Interaction_Benchmark`.
+- Build the three new places of `apps/web-client` (Marsa Sadaf, Siwa, Stockholm) and their sound
+  on the shared systems, each against `tools/place-check.mjs`; reference
+  `apps/web-client/docs/journeys/api.md`. Still open beside it: human review of `apps/web-client`
+  (dependencies `#1`, asset gate `#12`) and tests on real phones and slower computers.
 
 ---
 
 ## Change log
+
+### 2026-12-24 · Claude · Web client clothing: last faults (robes, coats, mittens, scarves, hats, turban, headscarf, faces)
+- `apps/web-client/src/open/clothing*.ts`: back seam of coats/robes no longer opens (mirrored-vertex tie); robe hem
+  no longer fans up behind a stride (back of hem hangs from the pelvis, hem turn-up lit as the inside); sleeves set in
+  without armhole ridges; cloth shader has no seam line (angle derivatives read from two windings, whole-number ribs);
+  mittens are a pocket; scarf coil lumpy, two turns, sized to the wearer; tucked hats fit the skull under a bob;
+  turban compact with tapered wraps; new made headscarf (oval round the face, falls from the chin, drapes over the
+  shoulders, over a robe if worn); the robed man's body gets cut hair under a cap/turban (its head has no back).
+- `clothing-outfits.ts`: named robed men and most robed passers-by on several bodies; veiled women also of other faces.
+- `src/labs/clothing.ts`: `pose=run`; first long frame clamped. Tests: `tests/open-clothing{,-outfits}.test.ts`.
+- Flags: none (no dependency, no schema). Open: `src/character/person.ts` (changed 03:06) makes lab line-ups lean/sit
+  toward the middle; `tests/open-water.test.ts` fails `tsc`.
+
+### 2026-12-24 · Claude · Journeys: several open places in `apps/web-client`, Harbor unchanged
+- The browser game now holds four journeys, each with its own save, pictures and ending. Harbor
+  is the first and plays as before; Marsa Sadaf, Siwa and Stockholm open on placeholder ground
+  until their places are built (`apps/web-client/docs/journeys/{design,architecture}.md`).
+- One open place at a time, really freed: caches know which place asked for what
+  (`Kit.for/owns/drop/fingerprint`, the same on `Company`), `Game.unload` sweeps and drops, and
+  Harbor is rebuilt in the same page. New `tools/memory-check.mjs` proves it: Harbor built twice
+  is the same town to the millimetre after 600 frames (25 people, 8 cars); three round trips
+  through all four journeys leave 718 geometries (718 first) and 443 textures (451 first), the
+  JS heap +0.4 MB.
+- Shared systems for the new places in `src/open` and `src/motion` (sea and reef, sand and
+  dunes, snow and ice, trail marks, crowd and seats, plants, clothing, donkey and cart, signs,
+  swimming, skating, sitting on the ground), each with a lab page; a worked example place that
+  uses all of them (`src/open/example.ts`); reference `apps/web-client/docs/journeys/api.md`.
+  New `tools/place-check.mjs` and `playtest --journey`. The stand-in asset table is removed:
+  the files of architecture 6.1 are in (`public/` 86,280 kB of 100 MB).
+- Fixed while joining the parts: clothes could not be put on a body that had already moved;
+  a reef with an unused coral shape failed to compile; a crowd left its bodies' bone textures
+  behind on unload; far cards of bare trees were solid blobs; `sound-check` measured random
+  music over 24 s and failed two runs in four (now the same phrases every run, over 94 s).
+- Checks: 711 web-client tests in 80 files, lint and build clean. bot-tour against
+  `playlogs/bot/wave7`: 59 to 60 of 61 pictures byte-identical in four runs, 0 differences in
+  draw calls or triangles, 0 failures. playtest 195/195; story-check 147/147; silence-check
+  19/19; controls-check 106/106; sound-check passes; place-check 37/37 and playtest 23/23 for
+  each new journey (on the placeholders). Root `make node-lint node-test node-build
+  validate-content validate-assets validate-backdrops` exit 0; Go, Python and Flutter targets
+  not run again (nothing of theirs changed; `flutter-test` cannot compile on this Mac).
+- Not done: the three places, their moments, words and sound; Harbor is about 950 MB of
+  textures by estimate against the 420 MB set for an open place (it was before; the check
+  reports it and only fails growth); skating still reads as a crouched walk from the side;
+  the ice exception to "feet stick" waits for the owner's yes; Arabic and Swedish strings wait
+  for native readers. Nothing is scored; trait engine, reflection templates and youth-safe
+  paths unchanged.
+- Files/docs: `apps/web-client/**`, `docs/04`, `docs/13`, `docs/14`.
+- Flags: human-review-required — `#1` (unchanged: three, postprocessing, n8ao; no new
+  dependency), `#12` (new CC0 material sets, props, two bodies and four clips, see
+  `apps/web-client/CREDITS.md`).
+
+### 2026-12-23 · Claude · Open town finished: 24 stories, 9 activities, bicycle (`apps/web-client`)
+- Follows the owner's five points after playing. 24 optional stories and 9 repeatable
+  activities; car and bicycle; coast road with traffic. A story's own props and blockers now
+  exist only in the parts of the evening it belongs to.
+- Silence is a real answer in the three chapters (last reply, or walking out), "Skip ahead"
+  after an answer, restarts forget the old answer. Outcomes shortened.
+- Handling: things at table height are reached standing (bow and squat limits checked on every
+  frame); people between camera and player thin out; cars never push anybody.
+- Play recorder (local only) with `tools/review-play.mjs`; `tools/bot-tour.mjs` compares builds.
+- Season choices are only recorded, never scored. Trait engine, reflection templates and
+  youth-safe paths unchanged.
+- Checks: 428 web-client tests; playtest 195/195; silence-check 19/19; story-check 147/147;
+  controls-check 106/106. Root `make` lint, build and validate targets, `replay`, and Go,
+  Python and Node tests exit 0. `make flutter-test` fails on this Mac: building the native
+  assets of a dependency fails (`apps/client` not touched).
+- Not done: phones, packaged apps and slow computers untested; answers not connected to traits.
+- Files/docs: `apps/web-client/**`, `docs/13`.
+- Flags: human-review-required — `#1` (three, postprocessing, n8ao), `#12` (MIT/CC0 bodies,
+  clips and textures, see `apps/web-client/CREDITS.md`).
+
+### 2026-12-23 · Claude · Open town, driving and live choices in `apps/web-client` (in progress)
+- The project owner asked for a large open world, optional parts and a game that does not stop
+  to ask. One town (Harbor) now joins the scenes in six stretches: afternoon, bedroom, evening,
+  street, café, late. This overrides "no open world" in docs 01/03/04 (noted there).
+- New: drivable car and traffic, townspeople, bookshop and launderette, journal with map and
+  skip, choices answered while moving, optional-story engine, less bending when handling
+  things, local-only play recorder (`tools/review-play.mjs`, `tools/bot-tour.mjs`).
+- Not done: only one optional story (busker) exists; town misses its 12 ms frame goal in the
+  afternoon; `tools/playtest.mjs` and `tools/controls-check.mjs` still expect the old choice
+  screen; the root `make` checks were not run for this change.
+- Season choices are only recorded, never scored. Trait engine, reflection templates and
+  youth-safe paths unchanged.
+- Checks: web-client type check and 246 unit tests pass; all six stretches open without errors.
+- Files/docs: `apps/web-client/**`, `docs/{01,03,04,13}`.
+- Flags: human-review-required — `#12` (more MIT/CC0 bodies, clips and textures, see
+  `apps/web-client/CREDITS.md`).
+
+### 2026-12-23 · Claude · Game rebuilt for the browser in Three.js (`apps/web-client`)
+- The project owner chose the browser over continuing in Unity after a five-engine comparison
+  (`06_Tech_Stack`). `apps/unity-client` is untouched and can be resumed.
+- Bedroom, Harbor Street and Café are playable from title to ending with motion-captured
+  people, planted feet, baked bounced light and generated sound. Props follow the palm from
+  contact to release (`15_Interaction_Benchmark`).
+- Not done: phone testing and app packaging. Choices are saved locally only and do not feed
+  trait scoring; Season 1 content is not in 3D. Trait engine, reflection templates and
+  youth-safe paths were not changed.
+- `pnpm-lock.yaml` regenerated; it also had stale specifiers for `gltfpack` and `ajv`.
+- Checks: lint, build, content/asset/backdrop/scene validation and replay pass, as do Go,
+  Python and Node tests. `make flutter-test` fails locally while compiling the third-party
+  `thermion_dart` package, before any test runs.
+- Files/docs: `apps/web-client/**`, `.github/workflows/ci.yml`, `pnpm-workspace.yaml`,
+  `pnpm-lock.yaml`, `README.md`, `docs/{05,06,07,10,14,15}`.
+- Flags: human-review-required — `#1` (three, postprocessing, n8ao, vite, vitest,
+  playwright-core), `#12` (about 45 MB of MIT/CC0 assets, see `apps/web-client/CREDITS.md`).
 
 ### 2026-07-30 · Claude · Reusable interaction framework (compiles; not yet wired in)
 - Replaced the tween-based prop handling with an archetype framework: hand moves
