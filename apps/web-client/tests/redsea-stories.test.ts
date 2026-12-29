@@ -1,6 +1,7 @@
 import { readFileSync } from 'node:fs';
 import { describe, expect, it } from 'vitest';
 import { REDSEA_STORY } from '../src/journeys/redsea';
+import { JOURNEYS } from '../src/play/beats';
 import type { MomentBuilder } from '../src/play/moment';
 import { breadForBaba, planeThePlank } from '../src/stories/redsea/baba';
 import { boatNobodyOrdered } from '../src/stories/redsea/boat';
@@ -236,6 +237,22 @@ describe('Marsa Sadaf stories: every way through is told', () => {
     expect(await r.until(() => r.told() !== null, 30)).toBe(true);
     expect(r.told()).toBe(WORDS.BOAT.endings.his.text);
     expect(await settle(r)).toEqual([]);
+  }, T);
+});
+
+describe('Marsa Sadaf: the plank while Baba is out', () => {
+  it('gone out with Karim, his plane is not offered from its nail; the morning again, it is', async () => {
+    const r = await seaRig([planeThePlank, breadForBaba, boatNobodyOrdered], 'sea-morning');
+    r.at(SPOTS.baba.x - 1.5, SPOTS.baba.z - 1);
+    expect(await r.until(() => r.replies().length > 0, 40)).toBe(true);
+    expect(r.prompts()).toContain('plane');
+    r.reply('refit');
+    expect(await r.until(() => r.told() !== null, 60)).toBe(true);
+    await r.step(1);
+    expect(r.prompts()).not.toContain('plane');
+    r.director.begin(JOURNEYS.redsea.beats.find((b) => b.id === 'sea-morning')!);
+    r.at(SPOTS.baba.x - 1.5, SPOTS.baba.z - 1);
+    expect(await r.until(() => r.prompts().includes('plane'), 10)).toBe(true);
   }, T);
 });
 

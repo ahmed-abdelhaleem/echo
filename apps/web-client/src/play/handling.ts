@@ -71,7 +71,9 @@ export function curve(h: number, values: readonly number[]): number {
 }
 
 /** A palm further from the grip than this has not really taken hold. */
-const OUT_OF_REACH = 0.03;
+export const OUT_OF_REACH = 0.03;
+/** How far a giver stretches toward a taker who is short, metres, and how fast. */
+const OFFER = { most: 0.25, rate: 0.45, seconds: 1.3 };
 
 /** Interpolate rigid transforms along a gently raised path. */
 function between(from: Matrix4, to: Matrix4, s: number, lift: number, out: Matrix4, turn = s): Matrix4 {
@@ -156,7 +158,7 @@ export class Handling {
   private get mainSide(): 'L' | 'R' { return this.taken?.side ?? this.item?.spec.hand ?? 'R'; }
 
   /** Move an empty hand onto a grip fixed in the world. */
-  async reach(side: 'L' | 'R', target: () => Matrix4, approach: Vector3, fingers: FingerPoseName | JointPose, options: { seconds?: number; standoff?: number } = {}): Promise<number> {
+  async reach(side: 'L' | 'R', target: () => Matrix4, approach: Vector3, fingers: FingerPoseName | JointPose, options: { seconds?: number; standoff?: number; meet?: (short: Vector3, dt: number) => void } = {}): Promise<number> {
     const claim = this.claim;
     const { hand, arm } = this.hand(side);
     const start = hand.palmWorld(new Matrix4());
@@ -187,9 +189,22 @@ export class Handling {
       if (t > 0.72) arm.fingers = closed;
     });
     // Let the body finish leaning in if the arm is still short.
-    await this.time.until(() => claim !== this.claim || this.error(hand, target()) < 0.008, 0.9);
+    const meet = options.meet;
+    if (meet) {
+      // Somebody holds it out: they stretch toward this hand, which follows what they hold.
+      let past = 0;
+      while (past < OFFER.seconds && this.error(hand, target()) >= 0.008) {
+        await this.step(claim, 1 / 60, (_s, dt) => {
+          past += dt;
+          const end = target();
+          aim.goal.copy(end);
+          arm.palm.copy(end);
+          meet(c.setFromMatrixPosition(hand.palmWorld(m)).sub(b.setFromMatrixPosition(end)), dt);
+        });
+      }
+    } else await this.time.until(() => claim !== this.claim || this.error(hand, target()) < 0.008, 0.9);
     this.still(claim);
-    await this.step(claim, 0.09, () => {});
+    await this.step(claim, 0.09, () => { if (meet) arm.palm.copy(target()); });
     if (this.aim === aim) this.aim = null;
     return this.error(hand, target());
   }
@@ -279,6 +294,7 @@ export class Handling {
   }
 
   private attach(): void {
+    this.offer.set(0, 0, 0);
     const item = this.item!;
     const { hand } = this.hand(this.mainSide);
     // Keep the tiny real offset between palm and object so nothing pops at contact.
@@ -298,6 +314,8 @@ export class Handling {
   async moveTo(pose: HoldPose, options: { seconds?: number; lift?: number; second?: boolean } = {}): Promise<void> {
     const claim = this.claim;
     if (!this.item) throw new Cancelled();
+    // From where it really is, stretched out or not.
+    this.offer.set(0, 0, 0);
     const start = this.goal.clone();
     const end = new Matrix4();
     const second = options.second ? this.item!.spec.second : undefined;
@@ -382,6 +400,9 @@ export class Handling {
    * Take something out of another person's hands. The giver keeps hold until these
    * fingers have closed, so there is always at least one hand on the object.
    *
+   * A taker who is short is met: the giver stretches up to OFFER.most toward the hand. More than that
+   * is a stand too far off, which tools/story-check.mjs reports.
+   *
    * `item` is this taker's from the first moment of the reach; `held` (and `holding`) only from
    * contact. Anything that runs beside this (an `update`, a `time.until`) and asks "has she got
    * it?" must ask `held`: with `item` it starts sipping, eating or carrying about a second early,
@@ -398,12 +419,18 @@ export class Handling {
     this.report = report;
     this.history.push(report);
     const target = new Matrix4();
-    report.contactError = await this.reach(side, () => this.gripWorld(by, target), this.approachWorld(by), this.closed(side, by));
+    report.contactError = await this.reach(side, () => this.gripWorld(by, target), this.approachWorld(by), this.closed(side, by), { meet: (short, dt) => from.stretch(short, dt) });
     // The giver was reset while the hand was on its way: there is nothing left to take.
     if (from.item !== item) { this.detach(); throw new Cancelled(); }
     this.attach();
     this.onContact?.(item);
     from.release();
+    // Still short: it settles into the palm as it is drawn in, rather than hang beside the hand.
+    if (report.contactError > 0.008) {
+      const loose = this.palmToItem.clone();
+      const seated = by.matrix.clone().invert();
+      void this.step(claim, 0.35, (t) => { if (this.attached && this.item === item) between(loose, seated, smooth(t), 0, this.palmToItem); }).catch(() => {});
+    }
     await this.moveTo(pose, { seconds: 1.0, lift: 0.03 });
     this.still(claim);
     return report;
@@ -427,6 +454,16 @@ export class Handling {
 
   private taken: { side: 'L' | 'R'; grip: Grip } | null = null;
   private get mainGrip(): Grip { return this.taken?.grip ?? this.item!.spec.main; }
+
+  /** How far what is held is stretched toward whoever is taking it, world metres; see `receive`. */
+  private readonly offer = new Vector3();
+
+  /** Stretch what is held `by` further toward a taker's hand, as far as an arm gives. */
+  private stretch(short: Vector3, dt: number): void {
+    const d = short.length();
+    if (!this.attached || d < 1e-4) return;
+    this.offer.addScaledVector(short, Math.min(1, (OFFER.rate * dt) / d)).clampLength(0, OFFER.most);
+  }
 
   /** Drop all claims on the object at once, for resets. */
   detach(): Item | null {
@@ -475,7 +512,12 @@ export class Handling {
     person.arms[this.mainSide].flex = this.attached ? 0 : undefined;
     person.arms[this.mainSide === 'R' ? 'L' : 'R'].flex = this.secondHeld ? 0 : undefined;
     if (this.attached && this.item) {
-      if (this.pose) this.holdGoal(this.pose, this.goal);
+      if (this.pose) {
+        this.holdGoal(this.pose, this.goal);
+        this.goal.elements[12] += this.offer.x;
+        this.goal.elements[13] += this.offer.y;
+        this.goal.elements[14] += this.offer.z;
+      }
       const { arm } = this.hand(this.mainSide);
       arm.palm.multiplyMatrices(this.goal, m.copy(this.palmToItem).invert());
       arm.weight = 1;

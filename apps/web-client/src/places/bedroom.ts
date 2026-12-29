@@ -339,6 +339,8 @@ export const buildBedroom: PlaceBuilder = async ({ kit, cast, time, stage }) => 
   // On its stand the phone is taken by the top edge, fingers over the back and the palm above
   // it, so the hand comes down to it from a standing height rather than from below the desk.
   phone.main = grip([0, 0.083, -0.012], [0, -0.35, -1], [0, -1, 0], 'plate', [0, 1, 0.6]);
+  // Held from above, the phone is read past the left shoulder: from the right the forearm covers it.
+  phone.over = 'L';
   const mugSpec = makeMug();
   const photoAt = pose(-W / 2 + 0.41, tableY, 0.02, new Quaternion().setFromEuler(new Euler(0, Math.PI / 2 - 0.12, 0)));
   // The phone leans on a stand near the front edge, so its edge is free for fingers without leaning over the desk.

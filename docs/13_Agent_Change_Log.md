@@ -38,6 +38,18 @@ This rule is also stated in `AGENTS.md` and `07_AI_Agent_Implementation_Guide`; 
 
 ## Change log
 
+### 2026-12-27 · Claude · Web client: hands reach what they take, and close looks show it
+- Hand-overs: the giver now stretches (up to 25 cm) to a taker who is short, and a gap left closes into the palm
+  (`src/play/handling.ts`). Cured glögg cup, bread, kite spool, date box; stands corrected for hire skates, the second
+  box, Hamza's fare (now paid on the bench) and Elsie's bag. `Game.approach` no longer counts "no path" as arrived.
+- Close looks: `ItemSpec.over` picks the shoulder; bedroom phone 5% to 100% visible, mug 25% to 88%, bookshop letter
+  66% to 83% (second hand behind the page). The glögg hand-over is shown from under the awning.
+- Marsa Sadaf: Baba's plane is not offered while he is out, and he is back when the morning is replayed
+  (`Moment.reset(beat?)`). Siwa: night start moved 13 cm so the way home is far enough off (failing test).
+- Tools: new `tools/closeup-check.mjs`; `tools/story-check.mjs` fails hands over 3 cm off and says where they stood.
+- Flags: none (no dependency, no schema). Open: `story-check` cannot meet `siwa-do-sit` (it only knows Harbor's benches).
+  The last full `story-check` was cut short by a full disk: run all four journeys again before merging.
+
 ### 2026-12-24 · Claude · Web client clothing: last faults (robes, coats, mittens, scarves, hats, turban, headscarf, faces)
 - `apps/web-client/src/open/clothing*.ts`: back seam of coats/robes no longer opens (mirrored-vertex tie); robe hem
   no longer fans up behind a stride (back of hem hangs from the pelvis, hem turn-up lit as the inside); sleeves set in

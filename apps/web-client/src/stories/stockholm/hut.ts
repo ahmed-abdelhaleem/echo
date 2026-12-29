@@ -202,6 +202,10 @@ export const glogg: MomentBuilder = async (c) => {
         const took = await lend(c, s, async (loan) => {
           const stand = { x: counter.x + FX * 0.62, z: counter.z + FZ * 0.62, yaw: C.face + Math.PI };
           if (!(await loan.walkTo(stand, counter)) || loan.left()) return false;
+          // From under the awning: the player's own camera is usually above it, and sees a roof with legs.
+          const side = new Vector3(-FZ, 0, FX).multiplyScalar(1.15);
+          const eye = new Vector3(counter.x + FX * 1.75, counter.y + 0.55, counter.z + FZ * 1.75).add(side);
+          loan.view({ position: eye, target: new Vector3(counter.x, counter.y + 0.32, counter.z), fov: 44 }, 0.8);
           // A hand-over that was called off throws: then she has not got it.
           await me.hands.receive(aunt.hands, 'R', CUP_TAKE, CUP_HELD).catch(() => {});
           return me.hands.held === cup;

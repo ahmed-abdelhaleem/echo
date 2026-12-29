@@ -418,7 +418,8 @@ export function letter(lines: string[]): ItemSpec {
   return {
     id: 'letter', object: g, zoom: 30, hand: 'R', shape: { kind: 'box', min: [-w / 2, -h / 2, 0], max: [w / 2, h / 2, 0.004] },
     main: grip([w / 2 - 0.02, -h / 2 + 0.03, 0.002], [-0.3, 1, 0], [0, 0, -1], 'plate', [0.5, -0.3, 0.8]),
-    second: grip([-w / 2 + 0.02, -h / 2 + 0.03, 0.002], [0.3, 1, 0], [0, 0, -1], 'plate', [-0.5, -0.3, 0.8]),
+    // The other hand from behind, as the framed photograph is held, so it does not lie over the writing.
+    second: grip([-w / 2 + 0.012, -h / 2 + 0.05, -0.012], [0.7, 0.65, -0.12], [0.25, 0, 1], 'plate', [-0.8, -0.3, 0.6]),
     inspect: { right: 0, up: 0.02, forward: 0.34, pitch: -0.45 },
     carry: { right: 0.17, up: -0.16, forward: 0.25, pitch: -0.9 },
   };

@@ -92,6 +92,7 @@ export async function babaOf(c: Ctx, sh: Shared & { baba?: Baba }): Promise<Baba
   planeItem.setWorld(onPlank(0, new Matrix4()));
   planeItem.captureRest();
   planeItem.home.copy(planeItem.rest);
+  const bench = planeItem.rest.clone();
   // Shavings: a few curls reused round and round, each falling from the plane to the sand.
   const curls = Array.from({ length: 10 }, () => {
     const m = p.solid([p.part(new TorusGeometry(0.022, 0.006, 4, 10, Math.PI * 1.6), 0xe8c898)]);
@@ -147,7 +148,10 @@ export async function babaOf(c: Ctx, sh: Shared & { baba?: Baba }): Promise<Baba
     get away() { return away; },
     set away(v) {
       away = v;
-      if (v) { planeItem.home.copy(new Matrix4().makeRotationX(Math.PI / 2).setPosition(SPOTS.nail.x, groundAt(SPOTS.nail.x, SPOTS.nail.z) + 1.45, SPOTS.nail.z)); }
+      if (v) { planeItem.home.copy(new Matrix4().makeRotationX(Math.PI / 2).setPosition(SPOTS.nail.x, groundAt(SPOTS.nail.x, SPOTS.nail.z) + 1.45, SPOTS.nail.z)); } else {
+        planeItem.home.copy(bench);
+        if (!planeItem.held) recall(planeItem, []);
+      }
     },
     take(o) { if (owner && owner !== o) return false; owner = o; who.person.lookTarget = null; return true; },
     free(o) { if (owner === o) owner = null; gaze.clear(); },
@@ -409,13 +413,14 @@ export const planeThePlank: MomentBuilder = async (c) => {
     at: where, radius: 5, leave: 8, repeat: true, actors: [baba.who], endings: {},
     run: async (s) => {
       for (;;) {
+        // Out with Karim, his plane is on its nail: nothing to take up here until he is back.
+        await s.time.until(() => !baba.away || s.distance(where) > 6, 1e9);
         if (s.distance(where) > 6) return null;
         let go = false;
         const off = s.prompt({ id: 'plane', prompt: DO.plank.take, at: () => baba.plane.position(new Vector3()), reach: 2.4, run: () => { go = true; } });
-        await s.time.until(() => go || s.distance(where) > 6, 1e9);
+        await s.time.until(() => go || baba.away || s.distance(where) > 6, 1e9);
         off();
-        if (!go) return null;
-        await work(s);
+        if (go && !baba.away) await work(s);
       }
     },
     update: (dt) => baba.update(dt),

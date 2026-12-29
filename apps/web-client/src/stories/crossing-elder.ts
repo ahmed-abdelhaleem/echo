@@ -53,7 +53,14 @@ export const crossingElder: MomentBuilder = async (c) => {
   const v = new Vector3();
 
   const cross = async (s: MomentStage): Promise<void> => {
-    if (!elsie.hands.item) await elsie.hands.pickUp(a, a.spec.carry);
+    if (!elsie.hands.item) {
+      // Round to it first: it stands at her side, and nobody lifts a bag from behind her own back.
+      const at = a.position(new Vector3());
+      at.y += 0.39;
+      const yaw = yawTo(elsie.person.position, at);
+      await walk(elsie, elsie.walker.workSpot({ x: at.x - Math.sin(yaw) * 0.42, z: at.z - Math.cos(yaw) * 0.42, yaw }, at, 'R'), 0.7);
+      await elsie.hands.pickUp(a, a.spec.carry);
+    }
     elsie.walker.burden = 0.8;
     crossing = { to: FAR, done: false };
     await s.time.until(() => crossing!.done, 30);
@@ -143,6 +150,8 @@ export const crossingElder: MomentBuilder = async (c) => {
   };
 
   return {
+    // Her own bag goes home with her.
+    carriedOff: ['bag-elsie'],
     id: 'crossing-elder', title: 'Bags at the crossing', notice: 'An older woman stands at the crossing by the park with two heavy shopping bags at her feet.',
     beats: ['afternoon'], at: new Vector3(KERB.x, 0, KERB.z), radius: 12, actors: [elsie],
     // Her bag in the player's hand keeps it going wherever they take it.

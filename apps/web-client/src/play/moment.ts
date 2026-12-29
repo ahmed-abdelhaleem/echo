@@ -107,8 +107,11 @@ export interface Moment {
   music?(): Vector3 | null;
   /** Runs every frame while the beat is on, noticed or not. */
   update?(dt: number, now: number): void;
-  /** Put everything back, ready to be met. Also called when it ends early. */
-  reset(): void;
+  /**
+   * Put everything back, ready to be met. Also called when it ends early. `beat` is given when a
+   * part of the day begins, and says which.
+   */
+  reset(beat?: string): void;
   /** The road tells what the driver did, for moments that care. */
   onRoad?(e: RoadEvent): void;
   /** Take away what is outside the scene (overlays on the page, listeners) when the place is unloaded. Called once. */

@@ -54,7 +54,7 @@ export function mug(): ItemSpec {
   tea.position.y = 0.055;
   g.add(tea);
   return {
-    id: 'mug', object: g, zoom: 32, shape: { kind: 'cylinder', radius: 0.0415, y0: 0, y1: 0.0925 },
+    id: 'mug', object: g, zoom: 32, over: 'L', shape: { kind: 'cylinder', radius: 0.0415, y0: 0, y1: 0.0925 },
     main: grip([0.046, 0.045, 0.012], [-0.25, 0.05, -1], [-1, 0, 0.1], 'mug', [0.75, 0.25, 0.6]),
     inspect: { right: 0.05, up: 0.02, forward: 0.33, pitch: 0.28, yaw: -0.35 },
     carry: { right: 0.13, up: -0.1, forward: 0.3, pitch: 0 },

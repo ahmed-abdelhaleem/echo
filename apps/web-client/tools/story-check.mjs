@@ -7,6 +7,7 @@
  *   away                walk away 2 s after it began
  * For each it reports: started, lines spoken (over 100 characters flagged), replies offered,
  * the ending reached, game time taken, console errors, people left inside walls or on the road,
+ * hands that closed (or held on) more than 3 cm from the grip of what they took,
  * items not given back, actors standing in the player, and moments talking over each other.
  * A moment still going at the end is fine when it waits for the player (a prompt to press, a
  * reply on offer, an activity ready to be done again): that is reported as "waits", not as a
@@ -58,6 +59,19 @@ async function kit() {
   const { SEATS: seats } = await import('/src/places/town-seats.ts');
   const g = window.game;
   const pt = window.__pt;
+  // Where a hand that ended short was, and what it reached for, to say with the finding.
+  // (The class is taken from the game itself: after an edit the dev server serves a second copy of the module.)
+  const kind = Object.getPrototypeOf(g.player.hands);
+  const reach = kind.reach;
+  kind.reach = async function (side, target, ...rest) {
+    const left = await reach.call(this, side, target, ...rest);
+    if (left > 0.03 && this.report) {
+      const e = target().elements;
+      const p = this.person.position;
+      this.report.short = `from ${p.x.toFixed(2)},${p.z.toFixed(2)} yaw ${this.person.yaw.toFixed(2)} to ${e[12].toFixed(2)},${e[14].toFixed(2)}, ${(e[13] - p.y).toFixed(2)} up`;
+    }
+    return left;
+  };
   const says = [];
   listen((e) => { if (e.type === 'moment-met' && job && e.id === job.id && job.met === null) job.met = g.clock - job.start; if (e.type === 'moment-done' && job && e.id === job.id) job.done = true; if (e.type === 'say') says.push({ id: e.id, name: e.name, text: e.text, t: g.clock, until: g.clock + readFor(String(e.text)) }); });
   const running = (id) => g.director.list.find((r) => r.moment.id === id);
@@ -68,6 +82,9 @@ async function kit() {
   const all = () => g.director.list.map((r) => ({ id: r.moment.id, title: r.moment.title, beats: r.moment.beats, radius: r.moment.radius, repeat: !!r.moment.repeat }));
 
   let job = null;
+
+  /** Everybody whose hands this meeting may use. */
+  const hands = (r) => [...new Set([g.player, ...r.moment.actors])].map((a) => ({ name: a.name, hands: a.hands }));
 
   /** Stand a little inside its radius, on free ground and off the road, facing it. */
   async function prepare(id, way) {
@@ -112,7 +129,7 @@ async function kit() {
     // Who holds what, and stands where, as the meeting begins: their own things and their own spot.
     const own = new Map(r.moment.actors.filter((a) => a.hands.item).map((a) => [a.name, a.hands.item.id]));
     const stood = new Map(r.moment.actors.map((a) => [a.name, { x: a.person.position.x, z: a.person.position.z, moved: 0 }]));
-    job = { id, way, r, start: g.clock, met: null, ended: null, offers: [], offered: null, used: new Set(), shared: 0, picture: false, pressed: 0, carriedDuring: false, drove: false, own, stood, touched: new Set() };
+    job = { id, way, r, start: g.clock, met: null, ended: null, offers: [], offered: null, used: new Set(), shared: 0, picture: false, pressed: 0, carriedDuring: false, drove: false, own, stood, touched: new Set(), hands: hands(r).map((x) => ({ ...x, from: x.hands.history.length })) };
     // What a player would have done first (skates on), if the moment or the place says.
     try {
       const there = r.moment.forCheck ? await r.moment.forCheck() : await g.place.open?.forCheck?.(id);
@@ -267,12 +284,15 @@ async function kit() {
     const mine = says.filter((s) => s.id === j.id);
     const over = [];
     for (const a of says) for (const b of says) if (a.id < b.id && a.t < b.until && b.t < a.until) over.push(`${a.id}/${b.id}`);
+    // The same 3 cm at which a pick-up counts as out of reach (OUT_OF_REACH in play/handling.ts).
+    const grips = j.hands.flatMap((x) => x.hands.history.slice(x.from).map((q) => ({ who: x.name, item: q.item, contact: q.contactError, hold: q.holdError, short: q.short ?? '' })));
+    const loose = grips.filter((q) => q.contact > 0.03 || q.hold > 0.03).map((q) => `${q.who} took ${q.item} ${(q.contact * 100).toFixed(1)} cm off, held ${(q.hold * 100).toFixed(1)} cm off (${q.short})`);
     const state = g.save.evening.moments[j.id]?.state ?? null;
     const echo = g.save.evening.echoes.find((e) => e.id === j.id);
     return {
       started: j.met !== null, metAt: j.met, ran: j.ran ?? 0, took: j.ended !== null && j.met !== null ? j.ended - j.met : null, ended: j.ended !== null,
       lines: mine.length, long: mine.filter((s) => s.text.length > 100).map((s) => `${s.name}: ${s.text.slice(0, 60)}... (${s.text.length})`),
-      offers: j.offers, pressed: j.pressed, state, ending: echo?.title ?? null, walls, staff, road, held, shared: j.shared, sharedBy: j.sharedBy, over: [...new Set(over)],
+      offers: j.offers, pressed: j.pressed, state, ending: echo?.title ?? null, walls, staff, road, held, loose, shared: j.shared, sharedBy: j.sharedBy, over: [...new Set(over)],
       waits, stuck: live && waits.length === 0 && !r.moment.repeat && !!j.changed && j.ran - j.changed > 60,
       words: mine.map((s) => `${s.name}: ${s.text}`),
     };
@@ -359,6 +379,7 @@ function line(r) {
   if (r.walls.length) bad.push(`inside walls: ${r.walls.join(' ')}`);
   if (r.road.length) bad.push(`on the road: ${r.road.join(' ')}`);
   if (r.held.length) bad.push(r.held.join(', '));
+  if (r.loose.length) bad.push(r.loose.join(', '));
   if (r.shared > 10) bad.push(`actor in the player for ${r.shared} frames (last ${r.sharedBy})`);
   if (r.over.length) bad.push(`talking over: ${r.over.join(' ')}`);
   if (r.errors.length) bad.push(`errors: ${r.errors.slice(0, 2).join(' | ')}`);
@@ -394,7 +415,7 @@ const said = new Map();
 for (const r of rows) if (r.words?.length > (said.get(r.id)?.length ?? 0)) said.set(r.id, r.words);
 console.log('\n== words');
 for (const [id, words] of said) console.log(`${id}:\n  ${words.join('\n  ')}`);
-const bad = rows.filter((r) => r.why || !r.started || r.stuck || r.errors.length || r.walls?.length || r.road?.length || r.held?.length || r.over?.length || r.shared > 10 || r.long?.length);
+const bad = rows.filter((r) => r.why || !r.started || r.stuck || r.errors.length || r.walls?.length || r.road?.length || r.held?.length || r.loose?.length || r.over?.length || r.shared > 10 || r.long?.length);
 const waiting = rows.filter((r) => !r.why && r.started && !r.ended && !bad.includes(r)).length;
 console.log(`\n${rows.length - bad.length}/${rows.length} meetings clean (${waiting} of them still waiting for the player) in ${((Date.now() - t0) / 1000).toFixed(0)} s${pictures ? `; pictures in ${out}` : ''}`);
 for (const r of bad) console.log(`  !! ${line(r).replace(/\s+/g, ' ')}`);

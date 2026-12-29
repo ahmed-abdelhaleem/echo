@@ -3,10 +3,10 @@ import type { Seat } from '../../character/person';
 import { Cart, Donkey, DONKEY, type DonkeyModel } from '../../open/animals';
 import { onRoad } from '../../places/siwa/plan';
 import type { Actor } from '../../places/place';
-import type { MomentBuilder, MomentStage } from '../../play/moment';
+import type { Loan, MomentBuilder, MomentStage } from '../../play/moment';
 import { back, goneWhenUnseen, hideFar, unseen, walk } from '../shared/kit';
 import { before, donkeyModel, flat, giveWay, groundOf, holdNow, Homes, makeRoom, Palm, person, prop, recall, release, round, shared, silence, stillNow, whenFree, type Muzzle } from './kit';
-import { note, NOTE_KEPT, NOTE_OUT, NOTE_TAKE } from './props';
+import { note, NOTE_ACROSS, NOTE_KEPT, NOTE_KEPT_SEATED, NOTE_OUT, NOTE_TAKE } from './props';
 import { CART } from './spots';
 
 type P = { x: number; z: number };
@@ -224,26 +224,30 @@ export const cart: MomentBuilder = async (c) => {
   };
 
   /** Omar holds out the note and Hamza takes it and puts it away. */
-  const pay = async (s: MomentStage): Promise<boolean> => {
-    const got = await s.borrow(async (loan) => {
-      if (!driving) {
-        // Face him from the side away from the cart, so his way up onto the bench afterwards is not through Omar.
-        const up = step();
-        const dx = hamza.person.position.x - up.x;
-        const dz = hamza.person.position.z - up.z;
-        const d = Math.hypot(dx, dz);
-        const far = { x: hamza.person.position.x + (dx / d) * 0.9, z: hamza.person.position.z + (dz / d) * 0.9, yaw: Math.atan2(-dx, -dz) };
-        const stand = d > 0.2 && hamza.walker.world.isFree(far.x, far.z, 0.24) ? far : before(hamza, 0.9);
-        if (!(await loan.walkTo(stand, hamza.person.position)) || loan.left()) return false;
-      }
-      await holdNow(me, money, NOTE_OUT);
-      s.sound('coin', money.position(new Vector3()));
-      await hamza.hands.receive(me.hands, 'R', NOTE_TAKE, NOTE_KEPT);
-      return hamza.hands.item === money;
-    });
+  const hand = async (s: MomentStage, loan: Loan): Promise<boolean> => {
+    if (!driving) {
+      // Face him from the side away from the cart, so his way up onto the bench afterwards is not through Omar.
+      const up = step();
+      const dx = hamza.person.position.x - up.x;
+      const dz = hamza.person.position.z - up.z;
+      const d = Math.hypot(dx, dz);
+      const far = { x: hamza.person.position.x + (dx / d) * 0.9, z: hamza.person.position.z + (dz / d) * 0.9, yaw: Math.atan2(-dx, -dz) };
+      const stand = d > 0.2 && hamza.walker.world.isFree(far.x, far.z, 0.24) ? far : before(hamza, 0.9);
+      if (!(await loan.walkTo(stand, hamza.person.position)) || loan.left()) return false;
+    }
+    // Side by side on the bench it goes across to the hand next to him, which lets go of the rein for it.
+    if (driving) warm.free();
+    await holdNow(me, money, driving ? NOTE_ACROSS : NOTE_OUT);
+    s.sound('coin', money.position(new Vector3()));
+    await hamza.hands.receive(me.hands, 'R', NOTE_TAKE, driving ? NOTE_KEPT_SEATED : NOTE_KEPT);
+    return hamza.hands.item === money;
+  };
+  const pay = async (s: MomentStage, on: Loan | null = null): Promise<boolean> => {
+    const got = on ? await hand(s, on) : await s.borrow((loan) => hand(s, loan));
     // Into his pocket.
     if (hamza.hands.item === money) { hamza.hands.detach(); money.object.visible = false; }
     if (me.hands.item === money) { me.hands.detach(); money.object.visible = false; }
+    if (driving) warm.go(round(0.12, 0.72, 0.36), 0.8);
     return got === true;
   };
 
@@ -287,13 +291,14 @@ export const cart: MomentBuilder = async (c) => {
         const key = await loan.keys([{ key: 'E', label: 'Get off' }], seconds + 0.3);
         whole = !key && team.s >= corner - 0.3;
         team.speed = 0;
+        // Paid from the bench, before he climbs down: from the road it is out of both their reach.
+        await pay(s, loan);
         off(me, mSeat);
         riding = false;
         return true;
       });
       if (!rode) { riding = false; if (me.person.seat === mSeat) off(me, mSeat); await home(); return 'quiet'; }
       await s.time.wait(0.7);
-      await pay(s);
       hamza.person.lookTarget = me.person.headPosition(new Vector3());
       hamza.person.nod();
       await s.time.wait(1.2);

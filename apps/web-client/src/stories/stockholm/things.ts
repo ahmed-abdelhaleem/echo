@@ -520,7 +520,8 @@ export const skates: MomentBuilder = async (c) => {
   const ground = groundOf(c);
   const WINDOW = DESIGN.hire;
   // The attendant behind the hatch, who hands the skates over the counter.
-  const KEEP = { x: WINDOW.x + 1.05, z: WINDOW.z - 0.4, yaw: -Math.PI / 2 };
+  // Up against the hatch and straight across from whoever is at it, so what he holds out can be taken.
+  const KEEP = { x: WINDOW.x + 0.5, z: WINDOW.z + 0.15, yaw: -Math.PI / 2 };
   const keeper = await dressedSomeone(c, winter('town_b', ['coat', 'scarf', 'beanie', 'apron'], { coat: 0x2f4a3b, scarf: 0xe8e0d0, beanie: 0xc8372d, apron: 0x3a2a20 }), KEEP);
   keeper.person.ground = ground;
   standStill(keeper);
@@ -583,7 +584,7 @@ export const skates: MomentBuilder = async (c) => {
             s.sound('card', at);
             // A pair off the shelf, held out over the counter by the laces; she takes them.
             keeperGaze.set(keeper, me);
-            await holdNow(keeper, pair, { right: 0.06, up: -0.02, forward: 0.5, pitch: 0 });
+            await holdNow(keeper, pair, { right: 0.06, up: 0.12, forward: 0.5, pitch: 0 });
             await me.hands.receive(keeper.hands, 'R', SKATES_TAKE, SKATES_HELD).catch(() => {});
             keeperGaze.set(keeper, null);
             if (me.hands.held === pair) s.carry(pair);

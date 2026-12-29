@@ -161,7 +161,9 @@ export const boatNobodyOrdered: MomentBuilder = async (c) => {
       // Before the scene he is not in the yard yet.
       if (!leaving && !gone && !karim.walker.busy && flat(karim.person.position, SPOTS.karim) < 0.5) karim.person.object.visible = false;
     },
-    reset: () => {
+    reset: (beat) => {
+      // The morning again: nobody has gone out with Karim yet.
+      if (beat === 'sea-morning') baba.away = false;
       gaze.clear();
       hold.L.clear();
       hold.R.clear();

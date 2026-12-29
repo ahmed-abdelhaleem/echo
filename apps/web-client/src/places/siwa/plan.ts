@@ -485,7 +485,7 @@ export const STRETCHES: Record<'siwa-morning' | 'siwa-afternoon' | 'siwa-night',
     // East of the fire, between Jonas's rug and the car's tail, at the pot's side (the tea is the first
     // thing to hand); the way home at the car's flank is four and a half metres off, so arriving at the
     // fire is not the same as being sent home. He faces Leila and the tent: the fire burns at his right, beside him, not behind him.
-    spawn: { x: 74.2, z: 145.75, yaw: -1.05 },
+    spawn: { x: 74.25, z: 145.85, yaw: -1.05 },
     view: { yaw: -1.05, pitch: -0.08 },
     opening: { from: at(86, 9, 166), to: at(80, 4, 154), target: at(72, 1.2, 145), fov: 46 },
     // The way home is taken at the Toyota's flank on the fire's side, where one comes to it from the rugs. The

@@ -1,7 +1,7 @@
-import { Scene } from 'three';
+import { Matrix4, Scene, Vector3 } from 'three';
 import { beforeAll, describe, expect, it } from 'vitest';
 import type { Person } from '../src/character/person';
-import { Handling } from '../src/play/handling';
+import { Handling, OUT_OF_REACH } from '../src/play/handling';
 import { Item } from '../src/play/item';
 import { Cancelled, Timeline } from '../src/play/timeline';
 import { mug } from '../src/world/models';
@@ -101,6 +101,27 @@ describe('knowing when the fingers have closed', () => {
     expect(r.b.held).toBe(r.item);
     expect(r.a.held).toBeNull();
     expect(r.a.item).toBeNull();
+  });
+
+  it('a taker who is short is met: the giver stretches, and it ends in the palm, not beside the hand', async () => {
+    const r = rig();
+    let done = false;
+    void r.a.pickUp(r.item).then(() => { done = true; });
+    for (let i = 0; i < 600 && !done; i++) await run(r.frame, 1);
+    // Too far off for the taker alone: the same hand-over without the giver's help misses by centimetres.
+    taker.place(0, 1.22, Math.PI);
+    await run(r.frame, 20);
+    const held = r.item.position(new Vector3());
+    let got = false;
+    void r.b.receive(r.a, 'R', r.item.spec.main, r.item.spec.carry).then(() => { got = true; });
+    let toward = 0;
+    for (let i = 0; i < 900 && !got; i++) { await run(r.frame, 1); if (r.a.held) toward = Math.max(toward, r.item.position(new Vector3()).z - held.z); }
+    expect(got).toBe(true);
+    expect(toward).toBeGreaterThan(0.03);
+    expect(r.b.history.at(-1)!.contactError).toBeLessThan(OUT_OF_REACH);
+    const palm = new Vector3().setFromMatrixPosition(taker.right.palmWorld(new Matrix4()));
+    const grip = new Vector3().setFromMatrixPosition(new Matrix4().multiplyMatrices(r.item.object.matrixWorld, r.item.spec.main.matrix));
+    expect(palm.distanceTo(grip)).toBeLessThan(0.01);
   });
 
   it('`contact()` is refused, not left waiting, when the reach is dropped', async () => {

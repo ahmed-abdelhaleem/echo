@@ -105,7 +105,7 @@ export class Director {
       // A story's own things are only there in the parts it belongs to: no boxes waiting at
       // night for a delivery made in the afternoon, and nothing unseen to bump into.
       if (r.on) this.present(r, true);
-      r.moment.reset();
+      r.moment.reset(beat.id);
       if (!r.on) this.present(r, false);
       for (const a of r.moment.actors) a.person.object.visible = r.on;
     }

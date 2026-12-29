@@ -213,6 +213,9 @@ export function note(p: Props): ItemSpec {
 export const NOTE_OUT: HoldPose = { right: 0.12, up: -0.3, forward: 0.42, pitch: 0 };
 export const NOTE_TAKE: Grip = grip([-0.03, 0.0, 0], [0, 0, 1], [0, -1, 0], 'plate', [0, 1, 0]);
 export const NOTE_KEPT: HoldPose = { right: 0.14, up: -0.5, forward: 0.12, pitch: 0 };
+/** Side by side on a bench: held out toward the neighbour on the left, and put away sitting down. */
+export const NOTE_ACROSS: HoldPose = { right: -0.14, up: -0.52, forward: 0.36, pitch: 0 };
+export const NOTE_KEPT_SEATED: HoldPose = { right: 0.14, up: -0.62, forward: 0.2, pitch: 0 };
 
 /** A coil of palm-fibre rope on the trestle, and the strand being twisted, along +X. */
 export function rope(p: Props, length = 1.6): { coil: Mesh; strand: Mesh } {

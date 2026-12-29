@@ -47,7 +47,8 @@ export const secondBox: MomentBuilder = async (c) => {
   const first = prop(scene, parcel(p, 'box-first'), MAN.x, -50, MAN.z);
   const second = prop(scene, parcel(p, 'box-second'), BIKE.x, ground(BIKE.x, BIKE.z) + RACK, BIKE.z - 0.55, Math.PI / 2);
   const onStack = (i: number, out = new Vector3()): Vector3 => out.set(STACK.x, ground(STACK.x, STACK.z) + STACK_TOP, STACK.z + i * 0);
-  const atBike = { x: BIKE.x - 0.75, z: BIKE.z - 0.55, yaw: Math.PI / 2 };
+  // Close in: the box's handholes are at the middle of the load, half a metre is what an arm has.
+  const atBike = { x: BIKE.x - 0.5, z: BIKE.z - 0.55, yaw: Math.PI / 2 };
 
   const gaze = new Gaze();
   const homes = new Homes(c.stage.camera);
@@ -71,7 +72,9 @@ export const secondBox: MomentBuilder = async (c) => {
   /** He goes for it himself: down the quay, lifts it off the bike, back. */
   const fetch = async (s: MomentStage, hurry: number): Promise<void> => {
     await man.walker.goTo(atBike.x, atBike.z, atBike.yaw, hurry);
-    await man.hands.pickUp(second, second.spec.carry);
+    // Out of the picture his body stands still and no reach of his can end: he simply has it.
+    if (man.person.object.visible) await man.hands.pickUp(second, second.spec.carry);
+    if (man.hands.item !== second && !man.person.object.visible) await holdNow(man, second, second.spec.carry);
     await man.walker.goTo(STACK.x - 0.3, STACK.z + 1.0, Math.PI, 1.1);
     await putOnStack(second);
     gaze.set(man, me);

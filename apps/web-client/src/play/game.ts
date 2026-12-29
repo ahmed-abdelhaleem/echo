@@ -61,6 +61,8 @@ export interface Snapshot {
   seats: string[];
 }
 
+/** Further than this from where a walk was to end, metres, is not having got there. */
+const ARRIVED = 1.2;
 /** A load that a newer start() or title() overtook before it began building. */
 export class Superseded extends Error {
   constructor(id: PlaceId) { super(`Loading ${id} was overtaken by a newer request`); }
@@ -836,9 +838,12 @@ export class Game {
     let there = false;
     void w.goTo(stand.x, stand.z, stand.yaw).then(() => { there = true; });
     await this.time.until(() => there || (!firm && this.urge), 9);
-    const ok = firm || !this.urge;
     w.cancel();
-    return ok;
+    if (firm) return true;
+    // With no way through, the walker gives up where it is: that is not having arrived, and
+    // whatever comes next (a hand held out, a cup taken) must not happen from across the street.
+    const p = this.player.person.position;
+    return !this.urge && Math.hypot(p.x - stand.x, p.z - stand.z) < ARRIVED;
   }
 
   /** Stay with something until the player moves on, presses the key, or the time is up. */
@@ -859,8 +864,8 @@ export class Game {
 
   private saying = 0;
 
-  /** Lean in over the right shoulder toward a point. */
-  private overShoulder(target: () => Vector3, close: boolean, fov = close ? 38 : 42): () => Framing {
+  /** Lean in over a shoulder, the right one unless told, toward a point. */
+  private overShoulder(target: () => Vector3, close: boolean, fov = close ? 38 : 42, over: 'L' | 'R' = 'R'): () => Framing {
     const p = this.player.person;
     const f: Framing = { position: new Vector3(), target: new Vector3(), fov };
     const eye = new Vector3();
@@ -868,7 +873,8 @@ export class Game {
       p.headPosition(eye);
       const fx = Math.sin(p.yaw);
       const fz = Math.cos(p.yaw);
-      const [side, up, back] = close ? [0.36, 0.12, 0.1] : [0.36, 0.14, 0.72];
+      const [out, up, back] = close ? [0.36, 0.12, 0.1] : [0.36, 0.14, 0.72];
+      const side = over === 'R' ? out : -out;
       f.position.set(-fz * side - fx * back, up, fx * side - fz * back);
       const d = f.position.length();
       f.position.divideScalar(d);
@@ -922,7 +928,7 @@ export class Game {
         const at = (): Vector3 => item.object.localToWorld(v.copy(centre));
         this.gaze.copy(at());
         p.person.lookTarget = this.gaze;
-        const close = this.overShoulder(() => at(), true, item.spec.zoom);
+        const close = this.overShoulder(() => at(), true, item.spec.zoom, item.spec.over);
         this.rig.setFraming(close, 1.35);
         this.follow = at;
         await p.hands.pickUp(item);

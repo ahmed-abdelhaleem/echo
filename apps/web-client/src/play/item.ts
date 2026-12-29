@@ -37,6 +37,11 @@ export interface ItemSpec {
   /** Field of view for the close look; smaller shows small print larger. */
   zoom?: number;
   /**
+   * The shoulder the close look is taken over, right by default. Left for something the right
+   * hand holds from above or from its own side, where the forearm would hide it from the right.
+   */
+  over?: 'L' | 'R';
+  /**
    * The way it slides out of its home, in its own space at home, metres: a book drawn out of a
    * shelf. Taken from home, it first moves straight along this, not turning, then on to the
    * hand's pose; put back home, the same in reverse. Elsewhere it is not used.

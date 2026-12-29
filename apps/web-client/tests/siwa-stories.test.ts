@@ -335,7 +335,8 @@ describe('siwa-cart, Hamza\'s last fare', () => {
     await x.until(() => !!x.player.person.seat, 20);
     await x.step(6);
     x.key.now = 'E';
-    await x.step(1);
+    // He pays from the bench, where Hamza's hand is in reach, and then climbs down.
+    await x.until(() => x.player.person.seat === null, 8);
     expect(x.player.person.seat).toBeNull();
     await x.until(() => !!x.ending(), 20);
     expect(told(x)).toBe('You rode part of the way on Hamza\'s cart.');
